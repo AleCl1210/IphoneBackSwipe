@@ -1,0 +1,98 @@
+# Si possono leggere gli swipe fatti nelle altre app su iOS 27?
+
+Domanda nata dal video di Stockdroid su BackSwipe. Stato: **ricerca fatta su codice e
+documentazione pubblica; non ancora verificata su un iPhone reale.**
+
+## Risposta breve
+
+Con i canali noti oggi, **no**. Su iOS 27 si possono **inviare** tocchi a tutto il sistema (e
+questo basta per il gesto "indietro"). Non risulta invece un canale per **leggere** i tocchi
+fisici dell'utente mentre sta usando un'altra app.
+
+## Cosa e verificato
+
+### 1. L'invio dei tocchi funziona (host -> telefono)
+
+- `idevice` (Rust), file `idevice/src/services/core_device/hid.rs`:
+  - `UniversalHidServiceClient`: `list_connected_services`, `send_report`, `send_digitizer`,
+    `send_touchscreen`, `send_multitouch`, `multi_tap`, `tap`, `drag`.
+  - `IndigoHidClient`: `send_button`, `send_keyboard`, `send_digitizer`, `send_scroll`,
+    `send_vendor_defined`.
+  - Tutti i metodi sono `send_*`: non esiste un `recv_*` per i tocchi.
+  - Il commento in testa al file dice che il dispositivo **non risponde** ai report e che serve
+    un **flusso video attivo** (display stream), altrimenti `backboardd` scarta gli eventi.
+- `pymobiledevice3`, `remote/core_device/hid_service.py`: stessa struttura. "The device never
+  acknowledges one." Il flusso `touch_session` apre il display stream e invia soltanto.
+- `go-ios` PR #849: "The device never returns a response, so a nil error means it was sent".
+- Il servizio e `com.apple.coredevice.hid.universalhidservice` (superficie touchscreen
+  `_ServiceID = 257`, report da 58 byte) e `com.apple.coredevice.hid.indigo`.
+- Questi servizi stanno nella Developer Disk Image di Xcode 27 (`dtuhidd`) e sono annunciati
+  solo da iOS 27 con la DDI 27 montata (go-ios PR #849, issue pymobiledevice3 #2197).
+
+### 2. La lettura dei tocchi non risulta da nessuna parte
+
+- `idevice`: nessuna funzione di ricezione eventi in `hid.rs` e in `display_stream/`.
+- Display stream (`display_stream/client.rs`): `start_video_output`, `start_media_stream`,
+  `stop_media_stream`; il flusso e RTP video/audio (HEVC), non contiene tocchi.
+- L'unico canale "push" telefono -> host presente in `idevice` e la clipboard
+  (`pasteboard_service.rs`: `set_change_notifications`, `recv_push`).
+- `idevice-ffi` (la parte C usata da un'app iOS) non espone nemmeno HID e display: in
+  `ffi/src/core_device/` ci sono solo `app_service`, `configuration_service`,
+  `diagnosticservice`, `file_service`, `icon_service`.
+- `remoteAXService` (albero di accessibilita dell'app in primo piano) esiste, ma da elementi
+  dell'interfaccia, non i tocchi.
+
+### 3. Cosa dice il video, e cosa manca
+
+- "Un'app iPhone non puo toccare altre app, ma un computer con gli strumenti di sviluppo si.
+  Quindi l'iPhone si collega a se stesso e finge di essere quel computer": combacia con l'invio
+  tramite CoreDevice HID.
+- "Legge i tocchi su tutto il telefono": il meccanismo non viene mostrato. BackSwipe non e
+  pubblico e non c'e codice.
+- Un'app in secondo piano viene sospesa da iOS: per restare attiva serve un trucco (per esempio
+  il background mode `location` usato da TouchSynthesis, con indicatore blu).
+
+## Come verificarlo su un iPhone vero (esperimenti da fare)
+
+Servono: iPhone con iOS 27.2 o successivo, Mac con Xcode 27 (DDI 27), LocalDevVPN, pairing file.
+
+1. Aprire display stream + `universalhidservice` e sniffare il traffico RemoteXPC
+   (`pymobiledevice3` ha `misc/remotexpc_sniffer.py`) mentre si fa uno swipe fisico in Note.
+   Cercare messaggi telefono -> host oltre a video/audio.
+2. `pymobiledevice3 developer core-device universal-hid-service list-connected` e provare
+   `resetGestureState` / `createService`: vedere se qualche richiesta abilita la ricezione di
+   input report (non documentata in nessuna libreria).
+3. Leggere il syslog (`syslog_relay` di idevice) durante un tocco fisico: vedere se `dtuhidd`
+   registra eventi del touchscreen reale.
+4. Provare una sessione XCTest self-runner (come TouchSynthesis): le API pubbliche di XCUITest
+   non espongono i tocchi fisici, ma vale la pena controllare.
+
+Se 1-3 non mostrano nulla, la lettura non esiste sui canali noti: BackSwipe usa un canale
+privato non pubblicato, oppure il video esagera. In ogni caso non e ricreabile in modo affidabile
+con i soli canali documentati.
+
+## Conseguenze per BackSwipe
+
+| Fase | Cosa serve | Stato |
+| --- | --- | --- |
+| 1. Tunnel + servizi | pairing file, LocalDevVPN, provider TCP, heartbeat, CoreDeviceProxy, RSD | Scheletro nel repo (`BackSwipe/`) |
+| 2. Inviare lo swipe back | binding HID + display stream in `idevice-ffi` (oggi mancano) oppure XCTest come TouchSynthesis | Da fare |
+| 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato** |
+| 4. Restare attiva in background | background mode `location` + keep-alive | Da fare |
+
+Piste per la fase 3, se nessun esperimento funziona:
+
+- (a) innesco alternativo che non richiede di leggere lo schermo: difficile, iOS non permette a
+  terzi di rimappare gesti di sistema (Back Tap, AssistiveTouch);
+- (b) canale privato non documentato (da scoprire con gli esperimenti sopra);
+- (c) iPhone con iOS vecchio + TrollStore/jailbreak: non vale per iOS 27.
+
+## Fonti
+
+- idevice, HID: <https://github.com/jkcoxson/idevice/blob/master/idevice/src/services/core_device/hid.rs>
+- idevice, docs HID: <https://docs.rs/idevice/latest/idevice/services/core_device/hid/index.html>
+- pymobiledevice3, HID: <https://github.com/doronz88/pymobiledevice3/blob/master/pymobiledevice3/remote/core_device/hid_service.py>
+- go-ios, PR HID: <https://github.com/danielpaulus/go-ios/pull/849>
+- pymobiledevice3, screen mirroring: <https://raw.githubusercontent.com/doronz88/pymobiledevice3/master/docs/guides/screen-mirroring.md>
+- issue DDI iOS 27.2.1: <https://github.com/doronz88/pymobiledevice3/issues/2197>
+- TouchSynthesis (self-runner XCTest): <https://github.com/willfaust/TouchSynthesis>

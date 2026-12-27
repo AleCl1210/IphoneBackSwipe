@@ -4,8 +4,9 @@ Obiettivo: un'app per iPhone che aggiunge lo swipe "indietro" da entrambi i bord
 
 Ispirata al video di Stockdroid: <https://www.youtube.com/shorts/CdFh74Ct4eE>
 
-> **Stato di questo documento:** e solo un piano tecnico. Il progetto non contiene ancora codice
-> dell'app. Non e stato compilato ne provato su un iPhone.
+> **Stato del progetto:** scheletro dell'app in `BackSwipe/` (ponte Objective-C su `idevice` +
+> app SwiftUI + workflow GitHub Actions). Non e ancora stato compilato ne provato su un iPhone.
+> Ricerca sul canale tocchi: [docs/ios27-swipe-detection.md](docs/ios27-swipe-detection.md).
 
 ---
 
@@ -58,14 +59,16 @@ Progetti aperti utili da cui partire:
 
 ### Punto aperto: come l'app vede lo swipe fatto in un'altra app
 
-- Un'app normale non riceve i tocchi fatti mentre e in secondo piano.
-- Quindi BackSwipe deve usare un canale di sistema. Il video dice "legge i tocchi su tutto il
-  telefono", ma non mostra il meccanismo.
-- Strade possibili, tutte da provare su un iPhone con iOS 27 o successivo:
-  - flusso/eventi HID di CoreDevice (lettura degli eventi del touchscreen),
-  - XCTest self-runner (come TouchSynthesis) per iniettare lo swipe,
-  - la combinazione delle due.
-- Senza questa parte l'app non e completa. E il primo esperimento da fare.
+Risposta dalla ricerca (dettagli e fonti in [docs/ios27-swipe-detection.md](docs/ios27-swipe-detection.md)):
+
+- **Inviare** tocchi a tutto il sistema si puo: CoreDevice HID di iOS 27
+  (`universalhidservice` / `indigo`), con un flusso video attivo. In `idevice` i metodi sono
+  solo `send_*`.
+- **Leggere** i tocchi fisici fatti in un'altra app: con i canali noti, no. Il telefono non
+  manda eventi di ritorno (nessun ack, nessun flusso di input); il display stream e solo
+  video/audio.
+- Il video dice "legge i tocchi su tutto il telefono" ma non mostra il meccanismo e BackSwipe
+  non e pubblico. Gli esperimenti per verificarlo su un iPhone reale sono nella nota.
 
 ## 3. Come si compila (serve un Mac o GitHub Actions)
 
@@ -113,11 +116,21 @@ valida circa un anno.
 - L'app richiede la Modalita sviluppatore e LocalDevVPN attiva.
 - Non installare app di questo tipo fatte da sconosciuti.
 
-## 6. Prossimi passi
+## 6. Cosa c'e nel repo e prossimi passi
 
-1. Forkare TouchSynthesis e StikDebug come base.
-2. Provare la lettura degli eventi HID da CoreDevice (punto aperto del paragrafo 2).
-3. Se funziona, aggiungere: rilevamento swipe dal bordo sinistro/destro + iniezione del gesto
-   back + avvio automatico + keep-alive in background.
-4. Compilare su Mac (o GitHub Actions macOS) e fare l'IPA non firmato.
-5. Firmare con il proprio account e installare.
+Gia presente:
+
+- `BackSwipe/` - app SwiftUI minima + ponte Objective-C `Bridge/IdeviceBridge.m` che usa
+  `idevice-ffi`: pairing file, provider TCP verso `10.7.0.1:62078`, heartbeat, tunnel
+  CoreDeviceProxy, handshake RSD, elenco servizi. Serve a vedere quali servizi iOS 27 offre.
+- `scripts/build-idevice.sh` - compila `libidevice_ffi.a` per iOS.
+- `.github/workflows/build-ipa.yml` - crea un IPA non firmato su runner macOS.
+- `docs/ios27-swipe-detection.md` - ricerca sul canale dei tocchi.
+- `vendor/idevice` - submodule di jkcoxson/idevice.
+
+Prossimi passi:
+
+1. Compilare su Mac o con GitHub Actions e provare la connessione su iPhone con iOS 27.
+2. Fare gli esperimenti della nota per capire se i tocchi si possono leggere.
+3. Aggiungere a `idevice-ffi` i binding HID + display stream (oggi mancano) per inviare lo swipe.
+4. Firmare l'IPA con il proprio account e installarlo (vedi paragrafo 4).

@@ -1,0 +1,44 @@
+name: BackSwipe
+options:
+  bundleIdPrefix: com.alecl1210
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+schemes:
+  BackSwipe:
+    build:
+      targets:
+        BackSwipe: all
+    run:
+      config: Debug
+    archive:
+      config: Release
+targets:
+  BackSwipe:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+      - path: Bridge
+      - path: BackSwipe-Bridging-Header.h
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alecl1210.backswipe
+        INFOPLIST_FILE: Info.plist
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_ENTITLEMENTS: BackSwipe.entitlements
+        SWIFT_OBJC_BRIDGING_HEADER: BackSwipe-Bridging-Header.h
+        LIBRARY_SEARCH_PATHS:
+          - "$(PROJECT_DIR)/idevice"
+        HEADER_SEARCH_PATHS:
+          - "$(PROJECT_DIR)/idevice"
+        OTHER_LDFLAGS:
+          - "-lidevice_ffi"
+          - "-lSystem"
+          - "-framework Security"
+          - "-framework SystemConfiguration"
+          - "-framework Network"
