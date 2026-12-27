@@ -52,10 +52,10 @@ fisici dell'utente mentre sta usando un'altra app.
 
 | Pezzo | Dove | Verifica fatta |
 | --- | --- | --- |
-| Binding FFI: HID universale, Indigo, display stream | `patches/idevice-ffi-hid-display.patch` | `cargo check` ok (feature `tcp,heartbeat,tunnel_tcp_stack,core_device,display_stream,ring`, target Linux); si applica a un checkout pulito di `vendor/idevice`; non compilato per iOS |
-| Ponte Objective-C | `BackSwipe/Bridge/IdeviceBridge.h/.m` | riletto; le funzioni chiamate esistono nell'header generato da cbindgen; non compilato |
-| App SwiftUI | `BackSwipe/App/` | riletta; non compilata ne eseguita |
-| Workflow IPA non firmato | `.github/workflows/build-ipa.yml` | mai eseguito |
+| Binding FFI: HID universale, Indigo, display stream | `patches/idevice-ffi-hid-display.patch` | `cargo check` ok su Linux; compilato per `aarch64-apple-ios` dalla build GitHub Actions (run 52141003690, 27/12/2026) |
+| Ponte Objective-C | `BackSwipe/Bridge/IdeviceBridge.h/.m` | compilato per iOS (archive Xcode riuscito); non eseguito su iPhone |
+| App SwiftUI | `BackSwipe/App/` | compilata per iOS (archive Xcode riuscito); non eseguita su iPhone |
+| Workflow IPA non firmato | `.github/workflows/build-ipa.yml` | eseguito il 27/12/2026 (run 52141003690): successo, artefatto `BackSwipe-unsigned-ipa` (1,1 MB). Runner `macos-15-intel`: con `macos-15` (arm64) il job e stato annullato 2 volte dopo 15 min in coda (mancanza di runner) |
 
 ### Binding aggiunti a `idevice-ffi`
 
@@ -150,7 +150,7 @@ privato non pubblicato, oppure il video esagera.
 | Fase | Cosa serve | Stato |
 | --- | --- | --- |
 | 1. Tunnel + servizi | pairing file, LocalDevVPN, provider TCP, heartbeat, CoreDeviceProxy, RSD | Fatto nel codice; non provato su iPhone |
-| 2. Inviare lo swipe | binding FFI + due pulsanti di prova (touchscreen, Indigo) | Codice fatto; build IPA con GitHub Actions; non provato su iPhone |
+| 2. Inviare lo swipe | binding FFI + due pulsanti di prova (touchscreen, Indigo) | IPA non firmato compilato da GitHub Actions; non provato su iPhone |
 | 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato** |
 | 4. Restare attiva in background | background mode `location` + keep-alive | Da fare |
 

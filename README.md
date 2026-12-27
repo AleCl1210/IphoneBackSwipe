@@ -122,20 +122,23 @@ Gia presente:
 
 - `BackSwipe/` - app SwiftUI + ponte Objective-C `Bridge/IdeviceBridge.m` che usa `idevice-ffi`:
   pairing file, provider TCP verso `10.7.0.1:62078`, heartbeat, tunnel CoreDeviceProxy, handshake
-  RSD ed elenco servizi. Sezione "Prova swipe (HID)": avvia display stream + HID universale e
-  invia uno swipe dal bordo destro verso il centro.
+  RSD ed elenco servizi. Sezione "Prova swipe (HID)": due pulsanti che avviano display stream + HID
+  e inviano uno swipe dal bordo destro verso il centro: il primo con i report touchscreen
+  (`universalhidservice`), il secondo con gli eventi Indigo (edge destro), per confronto.
 - `patches/idevice-ffi-hid-display.patch` - binding FFI aggiunti a `idevice-ffi`: HID
   (`universalhidservice`, `indigo`) e display stream (`display_stream_start`/`free`).
 - `scripts/build-idevice.sh` - applica la patch e compila `libidevice_ffi.a` per iOS.
-- `.github/workflows/build-ipa.yml` - crea un IPA non firmato su runner macOS.
+- `.github/workflows/build-ipa.yml` - crea un IPA non firmato su runner `macos-15-intel`
+  (l'artefatto `BackSwipe-unsigned-ipa` si scarica dalla pagina Actions della run; scade dopo
+  90 giorni).
 - `docs/ios27-swipe-detection.md` - ricerca sul canale dei tocchi.
 - `vendor/idevice` - submodule di jkcoxson/idevice.
 
 Prossimi passi:
 
-1. Compilare su Mac o con GitHub Actions e provare connessione e pulsante di prova su iPhone
-   con iOS 27 (la libreria Rust e stata controllata con `cargo check` su Linux, non compilata
-   per iOS).
+1. Firmare l'IPA dell'artefatto `BackSwipe-unsigned-ipa` (vedi paragrafo 4) e provare
+   connessione e i due pulsanti di prova su iPhone con iOS 27. La build GitHub Actions e
+   riuscita, ma l'app non e mai stata eseguita su un iPhone.
 2. Fare gli esperimenti della nota per capire se i tocchi delle altre app si possono leggere.
 3. Aggiungere il keep-alive in background (background mode `location`).
 4. Firmare l'IPA con il proprio account e installarlo (vedi paragrafo 4).

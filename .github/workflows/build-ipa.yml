@@ -2,7 +2,11 @@ name: Build unsigned IPA
 
 on:
   # Push su qualsiasi branch (cosi la build parte anche dalla pull request) e avvio manuale.
+  # Le modifiche ai soli file .md non avviano una build.
   push:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
   workflow_dispatch:
 
 jobs:
