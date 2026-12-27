@@ -52,10 +52,10 @@ fisici dell'utente mentre sta usando un'altra app.
 
 | Pezzo | Dove | Verifica fatta |
 | --- | --- | --- |
-| Binding FFI: HID universale, Indigo, display stream | `patches/idevice-ffi-hid-display.patch` | `cargo check` ok su Linux; compilato per `aarch64-apple-ios` dalla build GitHub Actions (run 52141003690, 27/12/2026) |
-| Ponte Objective-C | `BackSwipe/Bridge/IdeviceBridge.h/.m` | compilato per iOS (archive Xcode riuscito); non eseguito su iPhone |
-| App SwiftUI | `BackSwipe/App/` | compilata per iOS (archive Xcode riuscito); non eseguita su iPhone |
-| Workflow IPA non firmato | `.github/workflows/build-ipa.yml` | eseguito il 27/12/2026 (run 52141003690): successo, artefatto `BackSwipe-unsigned-ipa` (1,1 MB). Runner `macos-15-intel`: con `macos-15` (arm64) il job e stato annullato 2 volte dopo 15 min in coda (mancanza di runner) |
+| Binding FFI: HID universale, Indigo, display stream | `patches/idevice-ffi-hid-display.patch` | `cargo check` ok su Linux; compilato per `aarch64-apple-ios` dalle build GitHub Actions (run 52141003690 e 52159489501, 27/12/2026) |
+| Ponte Objective-C | `BackSwipe/Bridge/IdeviceBridge.h/.m` | compilato per iOS (run 52159489501, con tunnel RPPairing); non ancora eseguito su iPhone con RPPairing |
+| App SwiftUI | `BackSwipe/App/` | compilata per iOS (run 52159489501, con `RemotePairingPortResolver` e `NSBonjourServices`); non ancora eseguita su iPhone con RPPairing |
+| Workflow IPA non firmato | `.github/workflows/build-ipa.yml` | ultima run 52159489501 (27/12/2026, commit `c3a57c4`): successo, artefatto `BackSwipe-unsigned-ipa` (788 KB). Runner `macos-15-intel`: con `macos-15` (arm64) il job e stato annullato 2 volte dopo 15 min in coda (mancanza di runner) |
 
 ### Connessione: RPPairing, non piu lockdown (27/12/2026)
 
@@ -89,6 +89,11 @@ Cosa fa ora BackSwipe:
 
 Servono Wi-Fi attiva (per Bonjour), LocalDevVPN attiva e il permesso "Rete locale"
 (`NSBonjourServices` con `_remotepairing._tcp` in `Info.plist`).
+
+Build del 27/12/2026 (run 52159489501, commit `c3a57c4`): successo. Nel binario ci sono
+`tunnel_create_rppairing` e `rp_pairing_file_read`; in `Info.plist` c'e
+`NSBonjourServices = _remotepairing._tcp`. IPA: 788.058 byte, sha256
+`123f15c44f2de912f1b0a3192de2d2732ebf82609817e845c754e090d622afc0`. Prova su iPhone: da fare.
 
 ### Binding aggiunti a `idevice-ffi`
 

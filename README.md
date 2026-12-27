@@ -7,8 +7,9 @@ Ispirata al video di Stockdroid: <https://www.youtube.com/shorts/CdFh74Ct4eE>
 > **Stato del progetto:** app in `BackSwipe/` (ponte Objective-C su `idevice` +
 > app SwiftUI + workflow GitHub Actions). L'IPA e compilato da GitHub Actions ed e stato
 > installato su un iPhone con iOS 27. La prima connessione (pairing lockdown) dava
-> `Broken pipe`: il ponte ora usa il pairing RPPairing con `tunnel_create_rppairing`
-> (da riprovare su iPhone).
+> `Broken pipe`: il ponte ora usa il pairing RPPairing con `tunnel_create_rppairing`.
+> L'IPA nuovo e pronto (run 52159489501, commit `c3a57c4`); da reinstallare e riprovare
+> su iPhone.
 > Ricerca sul canale tocchi: [docs/ios27-swipe-detection.md](docs/ios27-swipe-detection.md).
 
 ---
@@ -140,9 +141,9 @@ Gia presente:
 
 Prossimi passi:
 
-1. Firmare l'IPA dell'artefatto `BackSwipe-unsigned-ipa` (vedi paragrafo 4) e provare
-   connessione e i due pulsanti di prova su iPhone con iOS 27. La build GitHub Actions e
-   riuscita, ma l'app non e mai stata eseguita su un iPhone.
+1. Reinstallare su iPhone l'IPA dell'artefatto `BackSwipe-unsigned-ipa` (run 52159489501,
+   con il tunnel RPPairing) e provare connessione e i due pulsanti di prova con iOS 27.
+   La build GitHub Actions e riuscita; la prova su iPhone con RPPairing non e ancora stata fatta.
 2. Fare gli esperimenti della nota per capire se i tocchi delle altre app si possono leggere.
 3. Aggiungere il keep-alive in background (background mode `location`).
 4. Firmare l'IPA con il proprio account e installarlo (vedi paragrafo 4).

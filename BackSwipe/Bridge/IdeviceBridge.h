@@ -25,7 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
                                            ip:(NSString *)ip
                                          port:(uint16_t)port;
 
-/// Chiude tunnel, heartbeat e provider.
+/// Chiude handshake RSD e tunnel.
 - (void)disconnect;
 
 /// Prova di iniezione completa: avvia il display stream (serve ad autenticare i
