@@ -1,1 +1,123 @@
 # IphoneBackSwipe
+
+Obiettivo: un'app per iPhone che aggiunge lo swipe "indietro" da entrambi i bordi dello schermo, come il gesto back di Android, in tutte le app.
+
+Ispirata al video di Stockdroid: <https://www.youtube.com/shorts/CdFh74Ct4eE>
+
+> **Stato di questo documento:** e solo un piano tecnico. Il progetto non contiene ancora codice
+> dell'app. Non e stato compilato ne provato su un iPhone.
+
+---
+
+## 1. Cosa dice il video (riassunto)
+
+- L'app si chiama **BackSwipe**, non e pubblica: ogni persona deve crearne una copia da se.
+- Funziona **senza jailbreak**, su iPhone aggiornato (nel video: iOS 27.2).
+- L'idea: un'app iOS non puo toccare altre app. Ma un computer con gli strumenti di sviluppo si.
+  Quindi l'iPhone si collega a se stesso e finge di essere quel computer.
+- Passi mostrati nel video:
+  1. Attivare la **Modalita sviluppatore** (Impostazioni > Privacy e sicurezza).
+  2. Sul Mac aprire **Xcode** (gratis) e accedere con il proprio Apple ID.
+  3. Sull'iPhone attivare **LocalDevVPN**, la VPN che collega il telefono a se stesso.
+     Apple l'ha tolta dall'App Store; chi la aveva la trova in "Acquisti".
+  4. Creare l'app partendo da **idevice** di jkcoxson su GitHub.
+  5. Installarla con cavo e autorizzarla in Impostazioni > Generali > VPN e gestione dispositivo.
+  6. Dal Mac creare la **chiave di pairing** e inserirla nell'app.
+  7. Aprire BackSwipe, scollegare il cavo: resta attiva in secondo piano.
+- Limiti dichiarati nel video:
+  - Con un Apple ID gratuito l'app va reinstallata ogni **7 giorni**.
+  - Ogni tanto uno swipe non funziona.
+  - Un aggiornamento di iOS puo bloccare tutto.
+  - Legge i tocchi su tutto il telefono: mai installare l'app di uno sconosciuto.
+- Nel video lo swipe vero viene riconosciuto dal telefono e l'app lo "rimanda" come gesto back.
+- Il telefono che il creatore ha usato e iOS 27.2: la parte che tocca il sistema (HID) richiede
+  iOS 27 o successivo.
+
+## 2. Come e fatta l'app (architettura)
+
+Pezzi necessari:
+
+| Pezzo | A cosa serve | Progetto aperto di riferimento |
+| --- | --- | --- |
+| `idevice` (Rust) | Parla con i servizi interni di iOS: lockdown, tunnel CoreDevice, HID | <https://github.com/jkcoxson/idevice> |
+| Tunnel su se stesso | L'app raggiunge `10.7.0.1` (lockdown) e i servizi RSD | LocalDevVPN (app esterna) |
+| Pairing file | Chiave che autorizza il telefono a fidarsi di se stesso | StikDebug / iloader |
+| Iniezione tocco | Manda un tocco sintetico "bordo -> centro" che iOS legge come gesto back | `core_device/hid.rs` di idevice, oppure XCTest come in TouchSynthesis |
+| Rilevamento swipe | Capire che l'utente ha strisciato dal bordo mentre e in un'altra app | da verificare (vedi sotto) |
+| App SwiftUI | Interfaccia: importa pairing file, avvia/ferma, sta in secondo piano | TouchSynthesis, StikDebug |
+
+Progetti aperti utili da cui partire:
+
+- <https://github.com/willfaust/TouchSynthesis> - app iOS che fa da sola da "runner" XCTest e
+  sintetizza tocchi e swipe sul telefono, senza Mac e senza jailbreak (iOS 26+). E la base piu
+  vicina a BackSwipe.
+- <https://github.com/StikDebug/StikDebug> - tunneI + pairing + uso di `idevice` su telefono.
+- <https://github.com/jkcoxson/idevice> - libreria Rust; contiene `UniversalHidServiceClient`
+  (`com.apple.coredevice.hid.universalhidservice`) e `IndigoHidClient`. Su iOS 27 i tocchi
+  sintetici passano solo se c'e anche un flusso video (display stream) attivo.
+
+### Punto aperto: come l'app vede lo swipe fatto in un'altra app
+
+- Un'app normale non riceve i tocchi fatti mentre e in secondo piano.
+- Quindi BackSwipe deve usare un canale di sistema. Il video dice "legge i tocchi su tutto il
+  telefono", ma non mostra il meccanismo.
+- Strade possibili, tutte da provare su un iPhone con iOS 27 o successivo:
+  - flusso/eventi HID di CoreDevice (lettura degli eventi del touchscreen),
+  - XCTest self-runner (come TouchSynthesis) per iniettare lo swipe,
+  - la combinazione delle due.
+- Senza questa parte l'app non e completa. E il primo esperimento da fare.
+
+## 3. Come si compila (serve un Mac o GitHub Actions)
+
+Serve macOS con Xcode 27 o successivo, XcodeGen e Rust (`rustup target add aarch64-apple-ios`).
+Lo script `scripts/build-idevice.sh` di TouchSynthesis compila `libidevice_ffi.a` per iOS.
+Poi `xcodegen generate` e `xcodebuild -sdk iphoneos build`.
+
+Alternativa senza Mac: un workflow di GitHub Actions su runner `macos-*` che genera un IPA
+**non firmato** (come fa StikDebug con `CODE_SIGNING_ALLOWED=NO`).
+
+Io (l'agente) giro su Linux: non posso compilare ne firmare un'app iOS qui.
+
+## 4. Firma: perche 7 giorni e cosa si puo fare
+
+### Cosa non posso fare
+
+- Non posso firmare l'app al posto tuo: la firma vale solo con **il tuo account Apple**.
+- Non esiste un modo legale per far scadere "mai" una firma con un Apple ID gratuito: e una
+  regola di Apple, non un problema tecnico.
+- Non pubblico e non posso pubblicare l'app sull'App Store (usa API private).
+
+### Opzioni reali
+
+| Opzione | Scadenza | Pro | Contro |
+| --- | --- | --- | --- |
+| Apple ID gratuito + Xcode | 7 giorni | Gratis | Reinstallazione ogni 7 giorni |
+| Apple ID gratuito + SideStore / AltStore | 7 giorni, ma rinnovo **automatico** via Wi-Fi | Gratis, niente cavo dopo il setup | Sempre account gratuito, puo fallire; 3 app per volta |
+| **Apple Developer Program** (99 $/anno) | Fino a 1 anno | Una firma, poi niente per ~1 anno | Costa; rinnovo annuale |
+| TrollStore | Permanente | Nessuna scadenza | Solo iOS 14.0-16.6.1 / 17.0: non vale su iOS recenti |
+| Certificati "enterprise" o siti di firma | Variabile | Sembra gratis | Contro i termini Apple, revocati senza preavviso, rischiosi |
+
+Con un iPhone su iOS 27 il TrollStore non e disponibile. La scelta pratica e:
+
+- **gratis:** SideStore con rinnovo automatico (7 giorni gestiti da solo);
+- **senza scadenza settimanale:** Apple Developer Program a 99 $/anno, firma valida 1 anno.
+
+Se si sceglie il programma a pagamento, il flusso e: creare certificato e profilo nel portale
+Apple, firmare l'IPA con essi (Xcode, o `iloader`/SideStore), installare. Dopo, l'app resta
+valida circa un anno.
+
+## 5. Sicurezza
+
+- Il pairing file da accesso completo al telefono: **non condividerlo** e non allegarlo a
+  ticket o chat.
+- L'app richiede la Modalita sviluppatore e LocalDevVPN attiva.
+- Non installare app di questo tipo fatte da sconosciuti.
+
+## 6. Prossimi passi
+
+1. Forkare TouchSynthesis e StikDebug come base.
+2. Provare la lettura degli eventi HID da CoreDevice (punto aperto del paragrafo 2).
+3. Se funziona, aggiungere: rilevamento swipe dal bordo sinistro/destro + iniezione del gesto
+   back + avvio automatico + keep-alive in background.
+4. Compilare su Mac (o GitHub Actions macOS) e fare l'IPA non firmato.
+5. Firmare con il proprio account e installare.
