@@ -1,7 +1,7 @@
 # Si possono leggere gli swipe fatti nelle altre app su iOS 27?
 
 Domanda nata dal video di Stockdroid su BackSwipe. Stato: **ricerca fatta su codice e
-documentazione pubblica; non ancora verificata su un iPhone reale.**
+documentazione pubblica; nessuna prova su un iPhone reale.**
 
 ## Risposta breve
 
@@ -24,76 +24,113 @@ fisici dell'utente mentre sta usando un'altra app.
 - `pymobiledevice3`, `remote/core_device/hid_service.py`: stessa struttura. "The device never
   acknowledges one." Il flusso `touch_session` apre il display stream e invia soltanto.
 - `go-ios` PR #849: "The device never returns a response, so a nil error means it was sent".
-- Il servizio e `com.apple.coredevice.hid.universalhidservice` (superficie touchscreen
+- I servizi sono `com.apple.coredevice.hid.universalhidservice` (superficie touchscreen
   `_ServiceID = 257`, report da 58 byte) e `com.apple.coredevice.hid.indigo`.
-- Questi servizi stanno nella Developer Disk Image di Xcode 27 (`dtuhidd`) e sono annunciati
-  solo da iOS 27 con la DDI 27 montata (go-ios PR #849, issue pymobiledevice3 #2197).
+- Stanno nella Developer Disk Image di Xcode 27 (`dtuhidd`) e sono annunciati solo da iOS 27
+  con la DDI 27 montata (go-ios PR #849, issue pymobiledevice3 #2197).
 
 ### 2. La lettura dei tocchi non risulta da nessuna parte
 
 - `idevice`: nessuna funzione di ricezione eventi in `hid.rs` e in `display_stream/`.
-- Display stream (`display_stream/client.rs`): `start_video_output`, `start_media_stream`,
-  `stop_media_stream`; il flusso e RTP video/audio (HEVC), non contiene tocchi.
+- Display stream (`display_stream/client.rs`): solo avvio/stop; il flusso e RTP video/audio
+  (HEVC) e non contiene tocchi.
 - L'unico canale "push" telefono -> host presente in `idevice` e la clipboard
   (`pasteboard_service.rs`: `set_change_notifications`, `recv_push`).
-- `idevice-ffi` (la parte C usata da un'app iOS) non espone nemmeno HID e display: in
-  `ffi/src/core_device/` ci sono solo `app_service`, `configuration_service`,
-  `diagnosticservice`, `file_service`, `icon_service`.
-- `remoteAXService` (albero di accessibilita dell'app in primo piano) esiste, ma da elementi
+- `remoteAXService` (albero di accessibilita dell'app in primo piano) da elementi
   dell'interfaccia, non i tocchi.
 
 ### 3. Cosa dice il video, e cosa manca
 
-- "Un'app iPhone non puo toccare altre app, ma un computer con gli strumenti di sviluppo si.
-  Quindi l'iPhone si collega a se stesso e finge di essere quel computer": combacia con l'invio
-  tramite CoreDevice HID.
+- "Un computer con gli strumenti di sviluppo puo toccare le altre app; l'iPhone si collega a se
+  stesso e finge di essere quel computer": combacia con l'invio tramite CoreDevice HID.
 - "Legge i tocchi su tutto il telefono": il meccanismo non viene mostrato. BackSwipe non e
   pubblico e non c'e codice.
 - Un'app in secondo piano viene sospesa da iOS: per restare attiva serve un trucco (per esempio
   il background mode `location` usato da TouchSynthesis, con indicatore blu).
 
-## Come verificarlo su un iPhone vero (esperimenti da fare)
+## Cosa c'e davvero nel progetto adesso
+
+| Pezzo | Dove | Verifica fatta |
+| --- | --- | --- |
+| Binding FFI: HID universale, Indigo, display stream | `patches/idevice-ffi-hid-display.patch` | `cargo check` ok (feature `tcp,heartbeat,tunnel_tcp_stack,core_device,display_stream,ring`, target Linux); si applica a un checkout pulito di `vendor/idevice`; non compilato per iOS |
+| Ponte Objective-C | `BackSwipe/Bridge/IdeviceBridge.h/.m` | riletto; le funzioni chiamate esistono nell'header generato da cbindgen; non compilato |
+| App SwiftUI | `BackSwipe/App/` | riletta; non compilata ne eseguita |
+| Workflow IPA non firmato | `.github/workflows/build-ipa.yml` | mai eseguito |
+
+### Binding aggiunti a `idevice-ffi`
+
+Tutto e sotto la nuova feature Cargo `display_stream`
+(`ffi/src/core_device/hid.rs`, `ffi/src/core_device/display_stream.rs`):
+
+- `display_stream_start(provider, handshake, display_id, &stream)` e
+  `display_stream_free(stream)`. Avvia audio + video stream sulla displayservice (stessa
+  sequenza di `tools/src/coredevice_stream.rs`), tiene legati due socket UDP e ferma lo stream
+  alla chiusura. `display_id` 1 = schermo principale.
+- `hid_universal_connect_rsd` / `hid_universal_free`, `hid_universal_drag(handle, x1, y1, x2,
+  y2, steps, delay_ms)`.
+- `hid_indigo_connect_rsd` / `hid_indigo_free`, `hid_indigo_send_button`,
+  `hid_indigo_send_digitizer`. Presenti come richiesto, **non usati dall'app**.
+
+### Pulsante di prova nell'app
+
+- Un solo pulsante, "Invia swipe dal bordo destro", nella sezione "4. Prova swipe (HID)".
+  Compare quando la connessione RSD e attiva.
+- Un tocco esegue in sequenza, su un thread di background:
+  1. `display_stream_start(..., display_id: 1, ...)`
+  2. attesa di 350 ms (il telefono deve riconoscere le superfici HID come autenticate)
+  3. `hid_universal_connect_rsd`
+  4. `hid_universal_drag(64500, 32768 -> 22000, 32768, 24 passi, 10 ms)` (~0,25 s)
+  5. attesa di 60 ms, poi `hid_universal_free` e `display_stream_free`
+- Coordinate normalizzate 0..65535: 0 = alto/sinistra, 65535 = basso/destra. 64500 = ~98,4%
+  (bordo destro), 22000 = ~33,6% (verso il centro), 32768 = ~50% in altezza.
+- Il display stream resta acceso solo per la durata della prova (meno di un secondo).
+- Lo swipe parte mentre BackSwipe e in primo piano: l'effetto dipende dall'app in primo piano.
+  Se lo swipe funziona, nel log compare "Swipe inviato".
+
+### Cosa e stato tolto (semplificazione)
+
+- `hid_universal_tap`, `hid_universal_send_touchscreen`, `hid_universal_list_surfaces` con
+  `HidSurfaceC`: non servivano al pulsante di prova.
+- I due pulsanti separati ("Avvia stream + HID" / "Chiudi sessione tocco"): ora stream e client
+  HID si aprono e si chiudono dentro la stessa chiamata.
+
+## Limiti reali del display stream
+
+- **Camera e microfono**: iOS non avvia il mirroring se un'app in primo piano usa camera o
+  microfono; mentre il mirroring e attivo, camera e microfono non registrano (guida
+  screen-mirroring di pymobiledevice3). Per questo la prova apre lo stream solo per il gesto.
+  Un'app sempre in ascolto avrebbe questo problema.
+- **DDI 27**: senza la Developer Disk Image di Xcode 27 montata, `dtuhidd`, `displayservice` e
+  `universalhidservice` non compaiono nell'elenco RSD.
+- **Nessuna conferma**: i report HID non hanno risposta. "Inviato" non vuol dire "eseguito".
+- **Aggiornamenti iOS**: i servizi sono privati e possono cambiare.
+- **Background**: l'app in secondo piano viene sospesa; il keep-alive manca.
+
+## Esperimenti aperti (lettura dei tocchi)
 
 Servono: iPhone con iOS 27.2 o successivo, Mac con Xcode 27 (DDI 27), LocalDevVPN, pairing file.
 
 1. Aprire display stream + `universalhidservice` e sniffare il traffico RemoteXPC
    (`pymobiledevice3` ha `misc/remotexpc_sniffer.py`) mentre si fa uno swipe fisico in Note.
    Cercare messaggi telefono -> host oltre a video/audio.
-2. `pymobiledevice3 developer core-device universal-hid-service list-connected` e provare
-   `resetGestureState` / `createService`: vedere se qualche richiesta abilita la ricezione di
-   input report (non documentata in nessuna libreria).
-3. Leggere il syslog (`syslog_relay` di idevice) durante un tocco fisico: vedere se `dtuhidd`
-   registra eventi del touchscreen reale.
+2. Provare `resetGestureState` / `createService` sul servizio HID universale: vedere se qualche
+   richiesta abilita la ricezione di input report (non documentata in nessuna libreria).
+3. Leggere il syslog (`syslog_relay`) durante un tocco fisico: vedere se `dtuhidd` registra
+   eventi del touchscreen reale.
 4. Provare una sessione XCTest self-runner (come TouchSynthesis): le API pubbliche di XCUITest
    non espongono i tocchi fisici, ma vale la pena controllare.
 
 Se 1-3 non mostrano nulla, la lettura non esiste sui canali noti: BackSwipe usa un canale
-privato non pubblicato, oppure il video esagera. In ogni caso non e ricreabile in modo affidabile
-con i soli canali documentati.
+privato non pubblicato, oppure il video esagera.
 
-## Conseguenze per BackSwipe
+## Stato delle fasi
 
 | Fase | Cosa serve | Stato |
 | --- | --- | --- |
-| 1. Tunnel + servizi | pairing file, LocalDevVPN, provider TCP, heartbeat, CoreDeviceProxy, RSD | Fatto (`BackSwipe/`), non ancora provato su iPhone |
-| 2. Inviare lo swipe back | binding HID + display stream in `idevice-ffi` + pulsante di prova nell'app | Fatto: `patches/idevice-ffi-hid-display.patch`, `cargo check` ok su Linux; non provato su iPhone |
+| 1. Tunnel + servizi | pairing file, LocalDevVPN, provider TCP, heartbeat, CoreDeviceProxy, RSD | Fatto nel codice; non provato su iPhone |
+| 2. Inviare lo swipe | binding FFI + pulsante di prova | Fatto nel codice; `cargo check` ok; non provato su iPhone |
 | 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato** |
 | 4. Restare attiva in background | background mode `location` + keep-alive | Da fare |
-
-### Binding aggiunti a idevice-ffi (patch `patches/idevice-ffi-hid-display.patch`)
-
-- `hid_universal_connect_rsd` / `hid_universal_free`, `hid_universal_list_surfaces` /
-  `hid_universal_free_surfaces`, `hid_universal_send_touchscreen`, `hid_universal_tap`,
-  `hid_universal_drag` (superficie 257, coordinate 0..65535).
-- `hid_indigo_connect_rsd` / `hid_indigo_free`, `hid_indigo_send_button`,
-  `hid_indigo_send_digitizer` (start/position/end, edge 0..4, target).
-- `display_stream_start` / `display_stream_free`: avvia audio + video stream sulla
-  `displayservice` (porta la logica di `tools/src/coredevice_stream.rs`), tiene legati i socket UDP
-  e ferma lo stream alla chiusura.
-- Nuova feature Cargo `display_stream` in `ffi/Cargo.toml`; i file nuovi sono
-  `ffi/src/core_device/hid.rs` e `ffi/src/core_device/display_stream.rs`.
-- Il pulsante di prova nell'app avvia il display stream, aspetta 350 ms, si collega a
-  `universalhidservice` e invia `drag(64500, 32768 -> 22000, 32768, 24 passi, 10 ms)`.
 
 Piste per la fase 3, se nessun esperimento funziona:
 

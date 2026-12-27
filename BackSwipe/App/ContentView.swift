@@ -40,7 +40,7 @@ struct ContentView: View {
         Section("1. Pairing file") {
             HStack(spacing: 10) {
                 Image(systemName: model.hasPairingFile ? "checkmark.seal.fill" : "seal")
-                    .foregroundStyle(model.hasPairingFile ? .green : .orange)
+                    .foregroundStyle(model.hasPairingFile ? Color.green : Color.orange)
                 Text(model.hasPairingFile ? "Pairing file pronto" : "Nessun pairing file")
             }
             Button("Importa pairing file") {
@@ -90,7 +90,7 @@ struct ContentView: View {
             ForEach(model.interesting) { item in
                 HStack(spacing: 8) {
                     Image(systemName: item.present ? "checkmark.circle.fill" : "xmark.circle")
-                        .foregroundStyle(item.present ? .green : .red)
+                        .foregroundStyle(item.present ? Color.green : Color.red)
                     Text(item.name)
                         .font(.caption.monospaced())
                 }
@@ -103,39 +103,20 @@ struct ContentView: View {
 
     private var touchSection: some View {
         Section("4. Prova swipe (HID)") {
-            if model.touchSessionActive {
-                Button {
-                    model.swipeBackFromRightEdge()
-                } label: {
-                    HStack {
-                        Text("Invia swipe dal bordo destro")
-                        if model.isSwiping {
-                            Spacer()
-                            ProgressView()
-                        }
+            Button {
+                model.sendTestSwipe()
+            } label: {
+                HStack {
+                    Text("Invia swipe dal bordo destro")
+                    if model.isSendingSwipe {
+                        Spacer()
+                        ProgressView()
                     }
                 }
-                .disabled(model.isSwiping)
-
-                Button("Chiudi sessione tocco", role: .destructive) {
-                    model.stopTouchSession()
-                }
-            } else {
-                Button {
-                    model.startTouchSession()
-                } label: {
-                    HStack {
-                        Text("Avvia stream + HID")
-                        if model.isStartingTouch {
-                            Spacer()
-                            ProgressView()
-                        }
-                    }
-                }
-                .disabled(model.isStartingTouch || model.isConnecting)
             }
+            .disabled(model.isSendingSwipe || model.isConnecting)
 
-            Text("Prima avvia il display stream: senza flusso video il telefono scarta i tocchi sintetici. Poi invia lo swipe dal bordo destro verso il centro (circa 0,25 s).")
+            Text("Avvia il display stream, aspetta 0,35 s, invia lo swipe sintetico dal bordo destro verso il centro (0,25 s) e chiude subito il stream.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

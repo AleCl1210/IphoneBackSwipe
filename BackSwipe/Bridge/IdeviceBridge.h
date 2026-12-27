@@ -17,29 +17,20 @@ NS_ASSUME_NONNULL_BEGIN
 /// Nomi dei servizi RSD annunciati dal telefono (es. com.apple.coredevice...).
 @property (nonatomic, copy, readonly) NSArray<NSString *> *serviceNames;
 
-/// Descrizioni delle superfici HID lette dopo startTouchSession
-/// (es. "[257] CoreDevice touchscreen(nil) (usage 0/0)").
-@property (nonatomic, copy, readonly) NSArray<NSString *> *hidSurfaceDescriptions;
-
 /// Avvia la connessione. Restituisce nil se ok, oppure il messaggio di errore.
 - (nullable NSString *)connectWithPairingFile:(NSString *)pairingPath
                                            ip:(NSString *)ip
                                          port:(uint16_t)port;
 
-/// Chiude sessione HID, tunnel, heartbeat e provider.
+/// Chiude tunnel, heartbeat e provider.
 - (void)disconnect;
 
-/// Avvia il display stream (serve ad autenticare i tocchi sintetici) e si
-/// collega a com.apple.coredevice.hid.universalhidservice.
-/// Restituisce nil se ok, oppure il messaggio di errore.
-- (nullable NSString *)startTouchSession;
-
-/// Invia uno swipe sintetico dal bordo destro verso il centro dello schermo.
-/// Restituisce nil se inviato, oppure il messaggio di errore.
-- (nullable NSString *)swipeBackFromRightEdge;
-
-/// Chiude la sessione HID e ferma il display stream.
-- (void)stopTouchSession;
+/// Prova di iniezione completa: avvia il display stream (serve ad autenticare i
+/// tocchi sintetici), aspetta che il telefono riconosca le superfici HID, si
+/// collega a com.apple.coredevice.hid.universalhidservice, invia uno swipe dal
+/// bordo destro verso il centro e chiude stream e client HID.
+/// Restituisce nil se lo swipe e stato inviato, oppure il messaggio di errore.
+- (nullable NSString *)sendTestSwipeFromRightEdge;
 
 @end
 

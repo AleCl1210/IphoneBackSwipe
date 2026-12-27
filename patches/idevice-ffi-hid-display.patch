@@ -184,31 +184,29 @@ index 0000000..39720ba
 +}
 diff --git a/ffi/src/core_device/hid.rs b/ffi/src/core_device/hid.rs
 new file mode 100644
-index 0000000..97d8b36
+index 0000000..3f850bb
 --- /dev/null
 +++ b/ffi/src/core_device/hid.rs
-@@ -0,0 +1,385 @@
+@@ -0,0 +1,243 @@
 +//! FFI bindings for the CoreDevice HID services of iOS 27.
 +//!
 +//! - `com.apple.coredevice.hid.universalhidservice`: raw HID surfaces of the
 +//!   device (main touchscreen `_ServiceID = 257`, keyboard, ...).
-+//! - `com.apple.coredevice.hid.indigo`: high level events (buttons, keyboard
-+//!   keys, digitizer / edge swipes, scroll).
++//! - `com.apple.coredevice.hid.indigo`: high level events (buttons, digitizer
++//!   / edge swipes).
 +//!
 +//! Both services are hosted by `dtuhidd` in the Developer Disk Image and are
 +//! announced over RSD only on iOS 27+. Events are one-way: the device never
 +//! acknowledges them, and it drops them unless a displayservice media stream
 +//! is active (start one with `display_stream_start` first).
 +
-+use std::ffi::{CString, c_char};
 +use std::ptr::null_mut;
 +
-+use idevice::RsdService as _;
 +use idevice::core_device::{
 +    ButtonState, DigitizerEdge, DigitizerEventType, DigitizerTarget, IndigoHidClient,
 +    UniversalHidServiceClient,
 +};
-+use idevice::{IdeviceError, ReadWrite};
++use idevice::{IdeviceError, ReadWrite, RsdService as _};
 +
 +use crate::core_device_proxy::AdapterHandle;
 +use crate::rsd::RsdHandshakeHandle;
@@ -219,20 +217,6 @@ index 0000000..97d8b36
 +
 +/// Opaque handle to an `IndigoHidClient`.
 +pub struct IndigoHidHandle(pub IndigoHidClient<Box<dyn ReadWrite>>);
-+
-+/// A HID surface registered on the device.
-+#[repr(C)]
-+pub struct HidSurfaceC {
-+    /// `_ServiceID` to pass to the send functions (257 = main touchscreen).
-+    pub service_id: u64,
-+    /// Product string, or NULL if the device did not report one.
-+    /// Owned by the array; free it with `hid_universal_free_surfaces`.
-+    pub product: *mut c_char,
-+    /// Primary HID usage, 0 when not reported.
-+    pub primary_usage: u64,
-+    /// Primary HID usage page, 0 when not reported.
-+    pub primary_usage_page: u64,
-+}
 +
 +// ---------------------------------------------------------------------------
 +// universalhidservice
@@ -280,139 +264,13 @@ index 0000000..97d8b36
 +    }
 +}
 +
-+/// Lists the HID surfaces registered on the device.
++/// Drags one finger on the main touchscreen (surface 257) from (`x1`, `y1`)
++/// to (`x2`, `y2`).
 +///
-+/// # Safety
-+/// `handle` must be valid. `out_surfaces` and `out_count` must be valid
-+/// pointers. Free the result with `hid_universal_free_surfaces`.
-+#[unsafe(no_mangle)]
-+pub unsafe extern "C" fn hid_universal_list_surfaces(
-+    handle: *mut UniversalHidHandle,
-+    out_surfaces: *mut *mut HidSurfaceC,
-+    out_count: *mut libc::size_t,
-+) -> *mut IdeviceFfiError {
-+    if handle.is_null() || out_surfaces.is_null() || out_count.is_null() {
-+        return ffi_err!(IdeviceError::FfiInvalidArg);
-+    }
-+
-+    let res = run_sync_local(async move {
-+        let client = unsafe { &mut (*handle).0 };
-+        client.list_connected_services().await
-+    });
-+
-+    match res {
-+        Ok(surfaces) => {
-+            let mut out: Vec<HidSurfaceC> = Vec::with_capacity(surfaces.len());
-+            for surface in surfaces {
-+                let product = match surface.product {
-+                    Some(p) => CString::new(p).map(CString::into_raw).unwrap_or(null_mut()),
-+                    None => null_mut(),
-+                };
-+                out.push(HidSurfaceC {
-+                    service_id: surface.service_id,
-+                    product,
-+                    primary_usage: surface.primary_usage.unwrap_or(0),
-+                    primary_usage_page: surface.primary_usage_page.unwrap_or(0),
-+                });
-+            }
-+            let mut boxed = out.into_boxed_slice();
-+            let count = boxed.len();
-+            let ptr = boxed.as_mut_ptr();
-+            std::mem::forget(boxed);
-+            unsafe {
-+                *out_surfaces = ptr;
-+                *out_count = count;
-+            }
-+            null_mut()
-+        }
-+        Err(e) => ffi_err!(e),
-+    }
-+}
-+
-+/// Frees an array returned by `hid_universal_list_surfaces`.
-+///
-+/// # Safety
-+/// `surfaces` and `count` must come from `hid_universal_list_surfaces`.
-+#[unsafe(no_mangle)]
-+pub unsafe extern "C" fn hid_universal_free_surfaces(
-+    surfaces: *mut HidSurfaceC,
-+    count: libc::size_t,
-+) {
-+    if surfaces.is_null() || count == 0 {
-+        return;
-+    }
-+    let slice = unsafe { std::slice::from_raw_parts_mut(surfaces, count) };
-+    for surface in slice.iter_mut() {
-+        if !surface.product.is_null() {
-+            let _ = unsafe { CString::from_raw(surface.product) };
-+        }
-+    }
-+    let raw = std::ptr::slice_from_raw_parts_mut(surfaces, count);
-+    let _ = unsafe { Box::from_raw(raw) };
-+}
-+
-+/// Sends one raw `mainTouchscreen` report (58 bytes, surface 257).
-+///
-+/// `state`: 0xC2 contact in progress, 0x02 release. Coordinates are
-+/// normalized 0..65535 (0 = top/left).
-+///
-+/// # Safety
-+/// `handle` must be valid. A media stream must be active.
-+#[unsafe(no_mangle)]
-+pub unsafe extern "C" fn hid_universal_send_touchscreen(
-+    handle: *mut UniversalHidHandle,
-+    state: u8,
-+    x: u16,
-+    y: u16,
-+    has_timestamp: bool,
-+    timestamp: u64,
-+) -> *mut IdeviceFfiError {
-+    if handle.is_null() {
-+        return ffi_err!(IdeviceError::FfiInvalidArg);
-+    }
-+    let ts = if has_timestamp { Some(timestamp) } else { None };
-+
-+    let res = run_sync_local(async move {
-+        let client = unsafe { &mut (*handle).0 };
-+        client.send_touchscreen(state, x, y, ts).await
-+    });
-+
-+    match res {
-+        Ok(()) => null_mut(),
-+        Err(e) => ffi_err!(e),
-+    }
-+}
-+
-+/// Taps the main touchscreen at (`x`, `y`), 0..65535.
-+///
-+/// # Safety
-+/// `handle` must be valid. A media stream must be active.
-+#[unsafe(no_mangle)]
-+pub unsafe extern "C" fn hid_universal_tap(
-+    handle: *mut UniversalHidHandle,
-+    x: u16,
-+    y: u16,
-+) -> *mut IdeviceFfiError {
-+    if handle.is_null() {
-+        return ffi_err!(IdeviceError::FfiInvalidArg);
-+    }
-+
-+    let res = run_sync_local(async move {
-+        let client = unsafe { &mut (*handle).0 };
-+        client.tap(x, y).await
-+    });
-+
-+    match res {
-+        Ok(()) => null_mut(),
-+        Err(e) => ffi_err!(e),
-+    }
-+}
-+
-+/// Drags one finger on the main touchscreen from (`x1`, `y1`) to (`x2`, `y2`).
-+///
-+/// Coordinates are normalized 0..65535. `steps` contact samples are sent,
-+/// `delay_ms` apart, then the finger is lifted. A swipe needs `steps >= 10`
-+/// and a few milliseconds of delay so the gesture recognizer sees movement.
++/// Coordinates are normalized 0..65535 (0 = top/left). The function sends
++/// `steps` contact samples, `delay_ms` apart, then lifts the finger. A swipe
++/// needs enough steps and delay so the gesture recognizer sees movement
++/// (for example 24 steps, 10 ms apart, about 0.25 s).
 +///
 +/// # Safety
 +/// `handle` must be valid. A media stream must be active.
