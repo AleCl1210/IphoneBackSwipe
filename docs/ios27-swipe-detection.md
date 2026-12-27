@@ -69,30 +69,52 @@ Tutto e sotto la nuova feature Cargo `display_stream`
 - `hid_universal_connect_rsd` / `hid_universal_free`, `hid_universal_drag(handle, x1, y1, x2,
   y2, steps, delay_ms)`.
 - `hid_indigo_connect_rsd` / `hid_indigo_free`, `hid_indigo_send_button`,
-  `hid_indigo_send_digitizer`. Presenti come richiesto, **non usati dall'app**.
+  `hid_indigo_send_digitizer`. `send_button` non e usato dall'app; `send_digitizer` si, nel
+  secondo pulsante di prova.
 
-### Pulsante di prova nell'app
+### Pulsanti di prova nell'app
 
-- Un solo pulsante, "Invia swipe dal bordo destro", nella sezione "4. Prova swipe (HID)".
-  Compare quando la connessione RSD e attiva.
-- Un tocco esegue in sequenza, su un thread di background:
-  1. `display_stream_start(..., display_id: 1, ...)`
-  2. attesa di 350 ms (il telefono deve riconoscere le superfici HID come autenticate)
-  3. `hid_universal_connect_rsd`
-  4. `hid_universal_drag(64500, 32768 -> 22000, 32768, 24 passi, 10 ms)` (~0,25 s)
-  5. attesa di 60 ms, poi `hid_universal_free` e `display_stream_free`
-- Coordinate normalizzate 0..65535: 0 = alto/sinistra, 65535 = basso/destra. 64500 = ~98,4%
-  (bordo destro), 22000 = ~33,6% (verso il centro), 32768 = ~50% in altezza.
-- Il display stream resta acceso solo per la durata della prova (meno di un secondo).
-- Lo swipe parte mentre BackSwipe e in primo piano: l'effetto dipende dall'app in primo piano.
-  Se lo swipe funziona, nel log compare "Swipe inviato".
+Due pulsanti nella sezione "4. Prova swipe (HID)", visibili quando la connessione RSD e
+attiva. Un tocco esegue la sequenza su un thread di background; mentre una prova e in corso i
+pulsanti sono disabilitati.
+
+**1. "Swipe bordo destro: touchscreen"** (metodo A, report touchscreen)
+
+1. `display_stream_start(..., display_id: 1, ...)`
+2. attesa di 350 ms (il telefono deve riconoscere le superfici HID come autenticate)
+3. `hid_universal_connect_rsd`
+4. `hid_universal_drag(64500, 32768 -> 22000, 32768, 24 passi, 10 ms)` (~0,25 s)
+5. attesa di 60 ms, poi `hid_universal_free` e `display_stream_free`
+
+Coordinate normalizzate 0..65535: 0 = alto/sinistra, 65535 = basso/destra. 64500 = ~98,4%
+(bordo destro), 22000 = ~33,6% (verso il centro), 32768 = ~50% in altezza.
+
+**2. "Swipe bordo destro: Indigo (edge destro)"** (metodo B, per confronto)
+
+1. `display_stream_start(..., display_id: 1, ...)`
+2. attesa di 350 ms
+3. `hid_indigo_connect_rsd`
+4. `hid_indigo_send_digitizer` con edge destro (`DigitizerEdge::Right` = 4, target
+   `MainScreen` = 0): evento Start a (0,98, 0,5), 10 eventi Position da 0,98 a 0,35 ogni
+   16 ms, evento End a (0,35, 0,5). Coordinate come frazioni dello schermo (0..1), come
+   in `pymobiledevice3` e `tools/src/hid.rs`.
+5. attesa di 60 ms, poi `hid_indigo_free` e `display_stream_free`
+
+Nota: in `tools/src/hid.rs` il comando `hid indigo swipe` e descritto come "doesn't seem to
+work". Per questo il secondo pulsante e una prova: serve a vedere se su iOS 27.2 funziona
+o no. Se funziona, `hid_indigo_send_button` puo coprire anche il gesto indietro di sistema
+(che il metodo A forse non copre).
+
+Per entrambi: il display stream resta acceso solo per la durata della prova (meno di un
+secondo). Lo swipe parte mentre BackSwipe e in primo piano: l'effetto dipende dall'app in primo
+piano. Nel log compare "Swipe <metodo> inviato" oppure "Swipe <metodo> fallito: <errore>".
 
 ### Cosa e stato tolto (semplificazione)
 
 - `hid_universal_tap`, `hid_universal_send_touchscreen`, `hid_universal_list_surfaces` con
   `HidSurfaceC`: non servivano al pulsante di prova.
-- I due pulsanti separati ("Avvia stream + HID" / "Chiudi sessione tocco"): ora stream e client
-  HID si aprono e si chiudono dentro la stessa chiamata.
+- I due pulsanti separati di sessione ("Avvia stream + HID" / "Chiudi sessione tocco"): ora
+  stream e client HID si aprono e si chiudono dentro la stessa chiamata di prova.
 
 ## Limiti reali del display stream
 
@@ -128,7 +150,7 @@ privato non pubblicato, oppure il video esagera.
 | Fase | Cosa serve | Stato |
 | --- | --- | --- |
 | 1. Tunnel + servizi | pairing file, LocalDevVPN, provider TCP, heartbeat, CoreDeviceProxy, RSD | Fatto nel codice; non provato su iPhone |
-| 2. Inviare lo swipe | binding FFI + pulsante di prova | Fatto nel codice; `cargo check` ok; non provato su iPhone |
+| 2. Inviare lo swipe | binding FFI + due pulsanti di prova (touchscreen, Indigo) | Codice fatto; build IPA con GitHub Actions; non provato su iPhone |
 | 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato** |
 | 4. Restare attiva in background | background mode `location` + keep-alive | Da fare |
 
