@@ -13,6 +13,9 @@ struct ContentView: View {
                 if !model.services.isEmpty {
                     servicesSection
                 }
+                if model.connected {
+                    touchSection
+                }
                 logSection
             }
             .navigationTitle("BackSwipe")
@@ -95,6 +98,46 @@ struct ContentView: View {
             NavigationLink("Tutti i servizi (\(model.services.count))") {
                 ServiceListView(services: model.services)
             }
+        }
+    }
+
+    private var touchSection: some View {
+        Section("4. Prova swipe (HID)") {
+            if model.touchSessionActive {
+                Button {
+                    model.swipeBackFromRightEdge()
+                } label: {
+                    HStack {
+                        Text("Invia swipe dal bordo destro")
+                        if model.isSwiping {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(model.isSwiping)
+
+                Button("Chiudi sessione tocco", role: .destructive) {
+                    model.stopTouchSession()
+                }
+            } else {
+                Button {
+                    model.startTouchSession()
+                } label: {
+                    HStack {
+                        Text("Avvia stream + HID")
+                        if model.isStartingTouch {
+                            Spacer()
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(model.isStartingTouch || model.isConnecting)
+            }
+
+            Text("Prima avvia il display stream: senza flusso video il telefono scarta i tocchi sintetici. Poi invia lo swipe dal bordo destro verso il centro (circa 0,25 s).")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 

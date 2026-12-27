@@ -18,6 +18,11 @@ final class BackSwipeModel: ObservableObject {
     @Published var services: [String] = []
     @Published var interesting: [ServiceCheck] = []
 
+    // Sessione HID (display stream + universalhidservice).
+    @Published var touchSessionActive: Bool = false
+    @Published var isStartingTouch: Bool = false
+    @Published var isSwiping: Bool = false
+
     /// Indirizzo e porta di lockdownd quando LocalDevVPN e attiva.
     let deviceIP = "10.7.0.1"
     let lockdownPort: UInt16 = 62078
@@ -62,6 +67,7 @@ final class BackSwipeModel: ObservableObject {
         PairingStore.remove()
         hasPairingFile = false
         connected = false
+        touchSessionActive = false
         services = []
         interesting = []
         status = "Pairing file rimosso."
@@ -109,7 +115,57 @@ final class BackSwipeModel: ObservableObject {
     func disconnect() {
         connection.disconnect()
         connected = false
+        touchSessionActive = false
         status = "Disconnesso."
         appendLog("Disconnesso")
+    }
+
+    // MARK: - Sessione HID
+
+    func startTouchSession() {
+        guard connected, !isStartingTouch else { return }
+        isStartingTouch = true
+        appendLog("Avvio display stream + HID universale...")
+
+        Task.detached(priority: .userInitiated) { [connection] in
+            let error = connection.startTouchSession()
+            let surfaces = connection.hidSurfaceDescriptions
+            await MainActor.run {
+                self.isStartingTouch = false
+                if let error {
+                    self.touchSessionActive = false
+                    self.appendLog("Sessione tocco fallita: \(error)")
+                } else {
+                    self.touchSessionActive = true
+                    self.appendLog("Display stream attivo, HID universale connesso")
+                    for surface in surfaces {
+                        self.appendLog("Superficie HID: \(surface)")
+                    }
+                }
+            }
+        }
+    }
+
+    func stopTouchSession() {
+        connection.stopTouchSession()
+        touchSessionActive = false
+        appendLog("Sessione tocco chiusa")
+    }
+
+    func swipeBackFromRightEdge() {
+        guard touchSessionActive, !isSwiping else { return }
+        isSwiping = true
+
+        Task.detached(priority: .userInitiated) { [connection] in
+            let error = connection.swipeBackFromRightEdge()
+            await MainActor.run {
+                self.isSwiping = false
+                if let error {
+                    self.appendLog("Swipe fallito: \(error)")
+                } else {
+                    self.appendLog("Swipe inviato: bordo destro -> centro (x 98% -> 34%)")
+                }
+            }
+        }
     }
 }

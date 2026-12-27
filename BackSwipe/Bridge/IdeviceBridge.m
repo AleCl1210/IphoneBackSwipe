@@ -6,6 +6,7 @@
 #import <stdatomic.h>
 #import <stdlib.h>
 #import <string.h>
+#import <unistd.h>
 
 /// Stato del thread di heartbeat. Il thread libera client e contesto da solo,
 /// cosi disconnect non libera memoria ancora in uso.
@@ -32,6 +33,11 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
     RsdHandshakeHandle *_handshake;
     BSHeartbeatContext *_heartbeat;
     NSArray<NSString *> *_serviceNames;
+
+    // Sessione HID: display stream attivo + client universalhidservice.
+    MediaStreamHandle *_mediaStream;
+    UniversalHidHandle *_hid;
+    NSArray<NSString *> *_hidSurfaceDescriptions;
 }
 
 - (BOOL)isConnected {
@@ -40,6 +46,10 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
 
 - (NSArray<NSString *> *)serviceNames {
     return _serviceNames != nil ? _serviceNames : @[];
+}
+
+- (NSArray<NSString *> *)hidSurfaceDescriptions {
+    return _hidSurfaceDescriptions != nil ? _hidSurfaceDescriptions : @[];
 }
 
 // Ciclo marco/polo: tiene viva la sessione con lockdownd in background.
@@ -152,7 +162,98 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
     return nil;
 }
 
+#pragma mark - Sessione HID (display stream + universalhidservice)
+
+- (void)stopTouchSession {
+    if (_hid != NULL) {
+        hid_universal_free(_hid);
+        _hid = NULL;
+    }
+    if (_mediaStream != NULL) {
+        display_stream_free(_mediaStream);
+        _mediaStream = NULL;
+    }
+    _hidSurfaceDescriptions = @[];
+}
+
+- (nullable NSString *)startTouchSession {
+    if (_adapter == NULL || _handshake == NULL) {
+        return @"non connesso al telefono";
+    }
+    if (_mediaStream != NULL && _hid != NULL) {
+        return nil;
+    }
+    [self stopTouchSession];
+
+    // 1. Display stream: senza stream attivo il telefono scarta i tocchi sintetici.
+    MediaStreamHandle *stream = NULL;
+    IdeviceFfiError *err = display_stream_start(_adapter, _handshake, 1, &stream);
+    if (err != NULL) {
+        return [@"display stream fallito: " stringByAppendingString:BSErrorMessage(err)];
+    }
+    _mediaStream = stream;
+
+    // 2. Il telefono deve riconoscere le superfici HID come autenticate.
+    usleep(350 * 1000);
+
+    // 3. Client HID universale.
+    UniversalHidHandle *hid = NULL;
+    err = hid_universal_connect_rsd(_adapter, _handshake, &hid);
+    if (err != NULL) {
+        NSString *msg = BSErrorMessage(err);
+        [self stopTouchSession];
+        return [@"HID universalhidservice fallito: " stringByAppendingString:msg];
+    }
+    _hid = hid;
+
+    // 4. Elenco superfici (informativo).
+    HidSurfaceC *surfaces = NULL;
+    size_t count = 0;
+    err = hid_universal_list_surfaces(_hid, &surfaces, &count);
+    NSMutableArray<NSString *> *descriptions = [NSMutableArray array];
+    if (err != NULL) {
+        idevice_error_free(err);
+    } else if (surfaces != NULL) {
+        for (size_t i = 0; i < count; i++) {
+            HidSurfaceC *s = &surfaces[i];
+            NSString *product = s->product != NULL
+                ? [NSString stringWithUTF8String:s->product]
+                : nil;
+            [descriptions addObject:[NSString stringWithFormat:@"[%llu] %@ (usage %llu/%llu)",
+                                     (unsigned long long)s->service_id,
+                                     product != nil ? product : @"(senza nome)",
+                                     (unsigned long long)s->primary_usage_page,
+                                     (unsigned long long)s->primary_usage]];
+        }
+        hid_universal_free_surfaces(surfaces, count);
+    }
+    _hidSurfaceDescriptions = descriptions;
+
+    return nil;
+}
+
+- (nullable NSString *)swipeBackFromRightEdge {
+    if (_hid == NULL) {
+        return @"sessione tocco non avviata";
+    }
+
+    // Coordinate normalizzate 0..65535: 0 = alto/sinistra, 65535 = basso/destra.
+    const uint16_t startX = 64500;  // ~98,4% della larghezza: vicino al bordo destro
+    const uint16_t endX = 22000;    // ~33,6%: verso il centro dello schermo
+    const uint16_t y = 32768;       // ~50% dell'altezza
+    const uint32_t steps = 24;      // ~0,25 s in tutto
+    const uint64_t delayMs = 10;
+
+    IdeviceFfiError *err = hid_universal_drag(_hid, startX, y, endX, y, steps, delayMs);
+    if (err != NULL) {
+        return [@"invio swipe fallito: " stringByAppendingString:BSErrorMessage(err)];
+    }
+    return nil;
+}
+
 - (void)disconnect {
+    [self stopTouchSession];
+
     if (_handshake != NULL) {
         rsd_handshake_free(_handshake);
         _handshake = NULL;

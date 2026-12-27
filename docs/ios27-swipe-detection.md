@@ -75,10 +75,25 @@ con i soli canali documentati.
 
 | Fase | Cosa serve | Stato |
 | --- | --- | --- |
-| 1. Tunnel + servizi | pairing file, LocalDevVPN, provider TCP, heartbeat, CoreDeviceProxy, RSD | Scheletro nel repo (`BackSwipe/`) |
-| 2. Inviare lo swipe back | binding HID + display stream in `idevice-ffi` (oggi mancano) oppure XCTest come TouchSynthesis | Da fare |
+| 1. Tunnel + servizi | pairing file, LocalDevVPN, provider TCP, heartbeat, CoreDeviceProxy, RSD | Fatto (`BackSwipe/`), non ancora provato su iPhone |
+| 2. Inviare lo swipe back | binding HID + display stream in `idevice-ffi` + pulsante di prova nell'app | Fatto: `patches/idevice-ffi-hid-display.patch`, `cargo check` ok su Linux; non provato su iPhone |
 | 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato** |
 | 4. Restare attiva in background | background mode `location` + keep-alive | Da fare |
+
+### Binding aggiunti a idevice-ffi (patch `patches/idevice-ffi-hid-display.patch`)
+
+- `hid_universal_connect_rsd` / `hid_universal_free`, `hid_universal_list_surfaces` /
+  `hid_universal_free_surfaces`, `hid_universal_send_touchscreen`, `hid_universal_tap`,
+  `hid_universal_drag` (superficie 257, coordinate 0..65535).
+- `hid_indigo_connect_rsd` / `hid_indigo_free`, `hid_indigo_send_button`,
+  `hid_indigo_send_digitizer` (start/position/end, edge 0..4, target).
+- `display_stream_start` / `display_stream_free`: avvia audio + video stream sulla
+  `displayservice` (porta la logica di `tools/src/coredevice_stream.rs`), tiene legati i socket UDP
+  e ferma lo stream alla chiusura.
+- Nuova feature Cargo `display_stream` in `ffi/Cargo.toml`; i file nuovi sono
+  `ffi/src/core_device/hid.rs` e `ffi/src/core_device/display_stream.rs`.
+- Il pulsante di prova nell'app avvia il display stream, aspetta 350 ms, si collega a
+  `universalhidservice` e invia `drag(64500, 32768 -> 22000, 32768, 24 passi, 10 ms)`.
 
 Piste per la fase 3, se nessun esperimento funziona:
 
