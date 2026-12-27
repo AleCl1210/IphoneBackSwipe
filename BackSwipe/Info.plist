@@ -39,7 +39,11 @@
 		<true/>
 	</dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>BackSwipe usa la rete locale per collegarsi ai servizi del telefono tramite LocalDevVPN.</string>
+	<string>BackSwipe usa la rete locale per trovare la porta RemotePairing del telefono (Bonjour) e collegarsi ai suoi servizi tramite LocalDevVPN.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_remotepairing._tcp</string>
+	</array>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>

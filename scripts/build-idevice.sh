@@ -15,13 +15,12 @@ PATCH="$ROOT/patches/idevice-ffi-hid-display.patch"
 TARGET="aarch64-apple-ios"
 
 # Feature di idevice-ffi che servono a BackSwipe:
-#   tcp              -> provider TCP (connessione a 10.7.0.1:62078 via LocalDevVPN)
-#   heartbeat        -> heartbeat marco/polo (tiene viva la sessione)
-#   tunnel_tcp_stack -> tunnel CoreDeviceProxy + RSD
+#   tcp              -> provider TCP (10.7.0.1 via LocalDevVPN)
+#   tunnel_tcp_stack -> tunnel RPPairing (remote_pairing) + RSD
 #   core_device      -> client dei servizi CoreDevice
 #   display_stream   -> binding HID (universalhidservice, indigo) + display stream
 #   ring             -> crittografia (aws-lc non compila per iOS)
-FEATURES="tcp,heartbeat,tunnel_tcp_stack,core_device,display_stream,ring"
+FEATURES="tcp,tunnel_tcp_stack,core_device,display_stream,ring"
 
 if ! command -v cargo >/dev/null 2>&1; then
   echo "Errore: Rust non installato. Vedi https://rustup.rs" >&2

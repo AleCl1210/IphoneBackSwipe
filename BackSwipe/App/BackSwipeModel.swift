@@ -32,9 +32,9 @@ final class BackSwipeModel: ObservableObject {
     @Published var services: [String] = []
     @Published var interesting: [ServiceCheck] = []
 
-    /// Indirizzo e porta di lockdownd quando LocalDevVPN e attiva.
+    /// Indirizzo del telefono quando LocalDevVPN e attiva. La porta del servizio
+    /// RemotePairing (di solito 49152) si trova con Bonjour a ogni connessione.
     let deviceIP = "10.7.0.1"
-    let lockdownPort: UInt16 = 62078
 
     private let connection = BSConnection()
     private let probeServices = [
@@ -85,17 +85,18 @@ final class BackSwipeModel: ObservableObject {
     func connect() {
         guard !isConnecting, hasPairingFile else { return }
         isConnecting = true
-        status = "Connessione a \(deviceIP):\(lockdownPort)..."
-        appendLog("Connessione a \(deviceIP):\(lockdownPort)")
+        status = "Cerco la porta RemotePairing del telefono..."
+        appendLog("Cerco la porta RemotePairing (Bonjour _remotepairing._tcp)...")
 
         let path = PairingStore.fileURL.path
         let ip = deviceIP
-        let port = lockdownPort
 
         Task.detached(priority: .userInitiated) { [connection] in
-            let error = connection.connect(withPairingFile: path, ip: ip, port: port)
+            let resolved = RemotePairingPortResolver.resolve()
+            let error = connection.connect(withPairingFile: path, ip: ip, port: resolved.port)
             let services = connection.serviceNames
             await MainActor.run {
+                self.appendLog("Connessione a \(ip):\(resolved.port) (porta: \(resolved.source))")
                 self.finishConnect(error: error, services: services)
             }
         }

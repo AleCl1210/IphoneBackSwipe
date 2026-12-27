@@ -51,6 +51,9 @@ struct ContentView: View {
                     model.removePairing()
                 }
             }
+            Text("Serve il pairing file RemotePairing (RPPairing) del tuo iPhone, per esempio esportato da iloader.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
     }
 
@@ -79,7 +82,7 @@ struct ContentView: View {
                 .disabled(!model.hasPairingFile || model.isConnecting)
             }
 
-            Text("Serve LocalDevVPN attiva e la Modalita sviluppatore.")
+            Text("Servono LocalDevVPN attiva, Wi-Fi attiva e la Modalita sviluppatore. Se iOS chiede l'accesso alla rete locale, tocca Consenti.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

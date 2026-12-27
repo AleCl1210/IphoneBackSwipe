@@ -3,16 +3,8 @@
 
 #import <arpa/inet.h>
 #import <netinet/in.h>
-#import <stdatomic.h>
 #import <stdlib.h>
 #import <string.h>
-
-/// Stato del thread di heartbeat. Il thread libera client e contesto da solo,
-/// cosi disconnect non libera memoria ancora in uso.
-typedef struct {
-    HeartbeatClientHandle *client;
-    atomic_bool stop;
-} BSHeartbeatContext;
 
 static NSString *BSErrorMessage(IdeviceFfiError *err) {
     if (err == NULL) {
@@ -27,10 +19,8 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
 }
 
 @implementation BSConnection {
-    IdeviceProviderHandle *_provider;
     AdapterHandle *_adapter;
     RsdHandshakeHandle *_handshake;
-    BSHeartbeatContext *_heartbeat;
     NSArray<NSString *> *_serviceNames;
 }
 
@@ -42,42 +32,17 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
     return _serviceNames != nil ? _serviceNames : @[];
 }
 
-// Ciclo marco/polo: tiene viva la sessione con lockdownd in background.
-+ (void)heartbeatLoop:(NSValue *)boxed {
-    BSHeartbeatContext *ctx = (BSHeartbeatContext *)[boxed pointerValue];
-    uint64_t interval = 15;
-
-    while (!atomic_load(&ctx->stop)) {
-        uint64_t newInterval = 0;
-        IdeviceFfiError *err = heartbeat_get_marco(ctx->client, interval, &newInterval);
-        if (err != NULL) {
-            idevice_error_free(err);
-            break;
-        }
-        if (atomic_load(&ctx->stop)) {
-            break;
-        }
-        err = heartbeat_send_polo(ctx->client);
-        if (err != NULL) {
-            idevice_error_free(err);
-            break;
-        }
-        interval = newInterval + 5;
-    }
-
-    heartbeat_client_free(ctx->client);
-    free(ctx);
-}
-
 - (nullable NSString *)connectWithPairingFile:(NSString *)pairingPath
                                            ip:(NSString *)ip
                                          port:(uint16_t)port {
     [self disconnect];
 
-    IdevicePairingFile *pairingFile = NULL;
-    IdeviceFfiError *err = idevice_pairing_file_read(pairingPath.fileSystemRepresentation, &pairingFile);
+    // 1. Pairing file RPPairing (RemotePairing). Su iOS 26.4+ e iOS 27 il vecchio
+    //    pairing lockdown (porta 62078) viene chiuso subito dal telefono.
+    RpPairingFileHandle *pairingFile = NULL;
+    IdeviceFfiError *err = rp_pairing_file_read(pairingPath.fileSystemRepresentation, &pairingFile);
     if (err != NULL) {
-        return [@"pairing file non valido: " stringByAppendingString:BSErrorMessage(err)];
+        return [@"pairing file RPPairing non valido: " stringByAppendingString:BSErrorMessage(err)];
     }
 
     struct sockaddr_in addr;
@@ -85,51 +50,29 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
     if (inet_pton(AF_INET, ip.UTF8String, &addr.sin_addr) != 1) {
-        idevice_pairing_file_free(pairingFile);
+        rp_pairing_file_free(pairingFile);
         return [NSString stringWithFormat:@"indirizzo IP non valido: %@", ip];
     }
 
-    // Su successo il pairing file viene consumato dal provider.
-    IdeviceProviderHandle *provider = NULL;
-    err = idevice_tcp_provider_new((idevice_sockaddr *)&addr, pairingFile, "BackSwipe", &provider);
-    if (err != NULL) {
-        idevice_pairing_file_free(pairingFile);
-        return [@"provider TCP fallito: " stringByAppendingString:BSErrorMessage(err)];
-    }
-    _provider = provider;
-
-    HeartbeatClientHandle *heartbeat = NULL;
-    err = heartbeat_connect(_provider, &heartbeat);
-    if (err != NULL) {
-        NSString *msg = BSErrorMessage(err);
-        [self disconnect];
-        return [@"heartbeat fallito: " stringByAppendingString:msg];
-    }
-
-    BSHeartbeatContext *ctx = calloc(1, sizeof(BSHeartbeatContext));
-    if (ctx == NULL) {
-        heartbeat_client_free(heartbeat);
-        [self disconnect];
-        return @"memoria esaurita";
-    }
-    ctx->client = heartbeat;
-    atomic_init(&ctx->stop, false);
-    _heartbeat = ctx;
-    [NSThread detachNewThreadSelector:@selector(heartbeatLoop:)
-                             toTarget:[BSConnection class]
-                           withObject:[NSValue valueWithPointer:ctx]];
-
+    // 2. Tunnel RemotePairing (pair-verify + tunnel TLS-PSK) e handshake RSD.
     AdapterHandle *adapter = NULL;
     RsdHandshakeHandle *handshake = NULL;
-    err = tunnel_create_usb(_provider, &adapter, &handshake);
+    err = tunnel_create_rppairing((const idevice_sockaddr *)&addr,
+                                  (idevice_socklen_t)sizeof(addr),
+                                  "BackSwipe",
+                                  pairingFile,
+                                  NULL,
+                                  NULL,
+                                  &adapter,
+                                  &handshake);
+    rp_pairing_file_free(pairingFile);
     if (err != NULL) {
-        NSString *msg = BSErrorMessage(err);
-        [self disconnect];
-        return [@"tunnel CoreDevice fallito: " stringByAppendingString:msg];
+        return [@"tunnel RPPairing fallito: " stringByAppendingString:BSErrorMessage(err)];
     }
     _adapter = adapter;
     _handshake = handshake;
 
+    // 3. Elenco dei servizi RSD annunciati dal telefono.
     CRsdServiceArray *services = NULL;
     err = rsd_get_services(_handshake, &services);
     NSMutableArray<NSString *> *names = [NSMutableArray array];
@@ -261,14 +204,6 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
     if (_adapter != NULL) {
         adapter_free(_adapter);
         _adapter = NULL;
-    }
-    if (_heartbeat != NULL) {
-        atomic_store(&_heartbeat->stop, true);
-        _heartbeat = NULL;
-    }
-    if (_provider != NULL) {
-        idevice_provider_free(_provider);
-        _provider = NULL;
     }
     _serviceNames = @[];
 }

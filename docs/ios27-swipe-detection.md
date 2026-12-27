@@ -57,6 +57,39 @@ fisici dell'utente mentre sta usando un'altra app.
 | App SwiftUI | `BackSwipe/App/` | compilata per iOS (archive Xcode riuscito); non eseguita su iPhone |
 | Workflow IPA non firmato | `.github/workflows/build-ipa.yml` | eseguito il 27/12/2026 (run 52141003690): successo, artefatto `BackSwipe-unsigned-ipa` (1,1 MB). Runner `macos-15-intel`: con `macos-15` (arm64) il job e stato annullato 2 volte dopo 15 min in coda (mancanza di runner) |
 
+### Connessione: RPPairing, non piu lockdown (27/12/2026)
+
+La prima prova su un iPhone reale con il pairing file esportato da iloader ha dato:
+`Errore: heartbeat fallito: [1/0] Socket(Os { code: 32, kind: BrokenPipe, message: "Broken pipe" })`.
+
+Causa: da iOS 26.4 il vecchio pairing "lockdown" (provider TCP su `10.7.0.1:62078`, heartbeat
+marco/polo, `tunnel_create_usb`) non funziona attraverso la VPN di loopback: il telefono chiude
+subito la connessione. Serve il pairing file **RemotePairing (RPPairing)** e il tunnel
+`tunnel_create_rppairing` verso la porta del servizio RemotePairing.
+
+Fonti:
+
+- SideStore issue #1532 e #1720: con pairing lockdown -> `BrokenPipe`; con RPPairing ->
+  `tunnel_create_rppairing` funziona.
+- iLoaderX (`PairingTargets.swift`): da iOS 26.4 il solo tipo che si collega via VPN di loopback
+  e RPPairing.
+- SideInstaller (`NOTES.md`): ricetta StikDebug: `rp_pairing_file_read` ->
+  `tunnel_create_rppairing(10.7.0.1:49152)` -> `(adapter, handshake)`.
+- StikDebug: la porta RemotePairing puo cambiare a ogni riavvio; si trova con Bonjour
+  (`_remotepairing._tcp`), con 49152 come ripiego.
+
+Cosa fa ora BackSwipe:
+
+1. `RemotePairingPortResolver` (Swift, `Network`) cerca `_remotepairing._tcp` con `NWBrowser` e
+   legge la porta risolta; se non trova nulla usa 49152.
+2. `BSConnection connectWithPairingFile:ip:port:` legge il pairing file con
+   `rp_pairing_file_read`, chiama `tunnel_create_rppairing` (hostname "BackSwipe") e ottiene
+   adapter + handshake RSD. Il codice heartbeat lockdown e stato tolto.
+3. Il resto (elenco servizi RSD, display stream, HID) non cambia.
+
+Servono Wi-Fi attiva (per Bonjour), LocalDevVPN attiva e il permesso "Rete locale"
+(`NSBonjourServices` con `_remotepairing._tcp` in `Info.plist`).
+
 ### Binding aggiunti a `idevice-ffi`
 
 Tutto e sotto la nuova feature Cargo `display_stream`
@@ -149,7 +182,7 @@ privato non pubblicato, oppure il video esagera.
 
 | Fase | Cosa serve | Stato |
 | --- | --- | --- |
-| 1. Tunnel + servizi | pairing file, LocalDevVPN, provider TCP, heartbeat, CoreDeviceProxy, RSD | Fatto nel codice; non provato su iPhone |
+| 1. Tunnel + servizi | pairing file RPPairing, LocalDevVPN, Bonjour per la porta, `tunnel_create_rppairing`, RSD | Fatto nel codice; su iPhone il vecchio lockdown dava `Broken pipe`, RPPairing da riprovare |
 | 2. Inviare lo swipe | binding FFI + due pulsanti di prova (touchscreen, Indigo) | IPA non firmato compilato da GitHub Actions; non provato su iPhone |
 | 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato** |
 | 4. Restare attiva in background | background mode `location` + keep-alive | Da fare |

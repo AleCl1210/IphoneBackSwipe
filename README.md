@@ -4,8 +4,11 @@ Obiettivo: un'app per iPhone che aggiunge lo swipe "indietro" da entrambi i bord
 
 Ispirata al video di Stockdroid: <https://www.youtube.com/shorts/CdFh74Ct4eE>
 
-> **Stato del progetto:** scheletro dell'app in `BackSwipe/` (ponte Objective-C su `idevice` +
-> app SwiftUI + workflow GitHub Actions). Non e ancora stato compilato ne provato su un iPhone.
+> **Stato del progetto:** app in `BackSwipe/` (ponte Objective-C su `idevice` +
+> app SwiftUI + workflow GitHub Actions). L'IPA e compilato da GitHub Actions ed e stato
+> installato su un iPhone con iOS 27. La prima connessione (pairing lockdown) dava
+> `Broken pipe`: il ponte ora usa il pairing RPPairing con `tunnel_create_rppairing`
+> (da riprovare su iPhone).
 > Ricerca sul canale tocchi: [docs/ios27-swipe-detection.md](docs/ios27-swipe-detection.md).
 
 ---
@@ -41,8 +44,8 @@ Pezzi necessari:
 | Pezzo | A cosa serve | Progetto aperto di riferimento |
 | --- | --- | --- |
 | `idevice` (Rust) | Parla con i servizi interni di iOS: lockdown, tunnel CoreDevice, HID | <https://github.com/jkcoxson/idevice> |
-| Tunnel su se stesso | L'app raggiunge `10.7.0.1` (lockdown) e i servizi RSD | LocalDevVPN (app esterna) |
-| Pairing file | Chiave che autorizza il telefono a fidarsi di se stesso | StikDebug / iloader |
+| Tunnel su se stesso | L'app raggiunge `10.7.0.1` (servizio RemotePairing, porta 49152 o via Bonjour) e i servizi RSD | LocalDevVPN (app esterna) |
+| Pairing file | Chiave che autorizza il telefono a fidarsi di se stesso: serve il formato RemotePairing (RPPairing) | iloader / StikDebug |
 | Iniezione tocco | Manda un tocco sintetico "bordo -> centro" che iOS legge come gesto back | `core_device/hid.rs` di idevice, oppure XCTest come in TouchSynthesis |
 | Rilevamento swipe | Capire che l'utente ha strisciato dal bordo mentre e in un'altra app | da verificare (vedi sotto) |
 | App SwiftUI | Interfaccia: importa pairing file, avvia/ferma, sta in secondo piano | TouchSynthesis, StikDebug |
@@ -121,8 +124,9 @@ valida circa un anno.
 Gia presente:
 
 - `BackSwipe/` - app SwiftUI + ponte Objective-C `Bridge/IdeviceBridge.m` che usa `idevice-ffi`:
-  pairing file, provider TCP verso `10.7.0.1:62078`, heartbeat, tunnel CoreDeviceProxy, handshake
-  RSD ed elenco servizi. Sezione "Prova swipe (HID)": due pulsanti che avviano display stream + HID
+  pairing file RPPairing, tunnel RemotePairing (`tunnel_create_rppairing`) verso `10.7.0.1`
+  (porta trovata con Bonjour, ripiego 49152), handshake RSD ed elenco servizi. Sezione
+  "Prova swipe (HID)": due pulsanti che avviano display stream + HID
   e inviano uno swipe dal bordo destro verso il centro: il primo con i report touchscreen
   (`universalhidservice`), il secondo con gli eventi Indigo (edge destro), per confronto.
 - `patches/idevice-ffi-hid-display.patch` - binding FFI aggiunti a `idevice-ffi`: HID
