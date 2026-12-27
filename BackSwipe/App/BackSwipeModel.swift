@@ -31,6 +31,8 @@ final class BackSwipeModel: ObservableObject {
     @Published var log: [String] = []
     @Published var services: [String] = []
     @Published var interesting: [ServiceCheck] = []
+    /// I servizi display e HID vivono nella Developer Disk Image (DDI).
+    @Published var developerImageReady: Bool = false
 
     /// Indirizzo del telefono quando LocalDevVPN e attiva. La porta del servizio
     /// RemotePairing (di solito 49152) si trova con Bonjour a ogni connessione.
@@ -78,6 +80,7 @@ final class BackSwipeModel: ObservableObject {
         connected = false
         services = []
         interesting = []
+        developerImageReady = false
         status = "Pairing file rimosso."
         appendLog("Pairing file rimosso")
     }
@@ -113,17 +116,24 @@ final class BackSwipeModel: ObservableObject {
         connected = true
         self.services = services
         interesting = probeServices.map { ServiceCheck(name: $0, present: services.contains($0)) }
+        developerImageReady = services.contains("com.apple.coredevice.displayservice")
         let found = interesting.filter { $0.present }.count
-        status = "Connesso. \(services.count) servizi RSD, \(found) su \(probeServices.count) utili presenti."
         appendLog("Tunnel RSD attivo: \(services.count) servizi")
         for check in interesting {
             appendLog("\(check.present ? "OK " : "NO ") + check.name")
+        }
+        if developerImageReady {
+            status = "Connesso. \(services.count) servizi RSD, \(found) su \(probeServices.count) utili presenti."
+        } else {
+            status = "Connesso, ma manca la Developer Disk Image (DDI) 27: display e HID non sono disponibili."
+            appendLog("Manca la DDI 27 (displayservice assente). Montala con StikDebug, poi riconnetti.")
         }
     }
 
     func disconnect() {
         connection.disconnect()
         connected = false
+        developerImageReady = false
         status = "Disconnesso."
         appendLog("Disconnesso")
     }

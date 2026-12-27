@@ -141,9 +141,13 @@ Gia presente:
 
 Prossimi passi:
 
-1. Reinstallare su iPhone l'IPA dell'artefatto `BackSwipe-unsigned-ipa` (run 52159489501,
-   con il tunnel RPPairing) e provare connessione e i due pulsanti di prova con iOS 27.
-   La build GitHub Actions e riuscita; la prova su iPhone con RPPairing non e ancora stata fatta.
-2. Fare gli esperimenti della nota per capire se i tocchi delle altre app si possono leggere.
-3. Aggiungere il keep-alive in background (background mode `location`).
-4. Firmare l'IPA con il proprio account e installarlo (vedi paragrafo 4).
+1. **Montare la DDI 27 sull'iPhone** (Developer Disk Image). Su iPhone la connessione RPPairing
+   ora funziona, ma i pulsanti danno `display stream fallito: [21/0] ServiceNotFound`: i servizi
+   display e HID vivono dentro la DDI e senza DDI il telefono non li annuncia. Da iOS 27 la DDI
+   e un cryptex: si monta senza Mac con StikDebug 3.1.11 o successivo (serve internet la prima
+   volta). Resta montata fino a un aggiornamento o a un reset.
+2. Con la DDI montata: riconnettersi in BackSwipe e riprovare i due pulsanti (la sezione 3 deve
+   mostrare `OK` su `displayservice`, `universalhidservice` e `hid.indigo`).
+3. Fare gli esperimenti della nota per capire se i tocchi delle altre app si possono leggere.
+4. Aggiungere il keep-alive in background (background mode `location`).
+5. Firmare l'IPA con il proprio account e installarlo (vedi paragrafo 4).

@@ -100,43 +100,48 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
         return @"non connesso al telefono";
     }
 
+    NSMutableArray<NSString *> *problems = [NSMutableArray array];
+    IdeviceFfiError *err = NULL;
+
     // 1. Display stream: senza stream attivo il telefono scarta i tocchi sintetici.
+    //    Se il servizio manca (DDI 27 non montata) si continua lo stesso: cosi il
+    //    log mostra lo stato di entrambi i servizi, non solo del primo.
     MediaStreamHandle *stream = NULL;
-    IdeviceFfiError *err = display_stream_start(_adapter, _handshake, 1, &stream);
+    err = display_stream_start(_adapter, _handshake, 1, &stream);
     if (err != NULL) {
-        return [@"display stream fallito: " stringByAppendingString:BSErrorMessage(err)];
+        [problems addObject:[@"display stream: " stringByAppendingString:BSErrorMessage(err)]];
+    } else {
+        // Il telefono deve riconoscere le superfici HID come autenticate.
+        [NSThread sleepForTimeInterval:0.35];
     }
 
-    // 2. Il telefono deve riconoscere le superfici HID come autenticate.
-    [NSThread sleepForTimeInterval:0.35];
-
-    // 3. Client HID universale (superficie 257 = touchscreen principale).
+    // 2. Client HID universale (superficie 257 = touchscreen principale).
     UniversalHidHandle *hid = NULL;
     err = hid_universal_connect_rsd(_adapter, _handshake, &hid);
     if (err != NULL) {
-        NSString *message = BSErrorMessage(err);
+        [problems addObject:[@"HID universalhidservice: " stringByAppendingString:BSErrorMessage(err)]];
+    } else {
+        // 3. Swipe: coordinate normalizzate 0..65535 (0 = alto/sinistra, 65535 = basso/destra).
+        const uint16_t startX = 64500;  // ~98,4%: vicino al bordo destro
+        const uint16_t endX = 22000;    // ~33,6%: verso il centro dello schermo
+        const uint16_t y = 32768;       // ~50% dell'altezza
+        const uint32_t steps = 24;      // ~0,25 s in tutto
+        const uint64_t delayMs = 10;
+
+        err = hid_universal_drag(hid, startX, y, endX, y, steps, delayMs);
+        if (err != NULL) {
+            [problems addObject:[@"invio swipe: " stringByAppendingString:BSErrorMessage(err)]];
+        }
+
+        // 4. Lascia arrivare il rilascio del dito, poi chiudi il client.
+        [NSThread sleepForTimeInterval:0.06];
+        hid_universal_free(hid);
+    }
+
+    if (stream != NULL) {
         display_stream_free(stream);
-        return [@"HID universalhidservice fallito: " stringByAppendingString:message];
     }
-
-    // 4. Swipe: coordinate normalizzate 0..65535 (0 = alto/sinistra, 65535 = basso/destra).
-    const uint16_t startX = 64500;  // ~98,4%: vicino al bordo destro
-    const uint16_t endX = 22000;    // ~33,6%: verso il centro dello schermo
-    const uint16_t y = 32768;       // ~50% dell'altezza
-    const uint32_t steps = 24;      // ~0,25 s in tutto
-    const uint64_t delayMs = 10;
-
-    err = hid_universal_drag(hid, startX, y, endX, y, steps, delayMs);
-    NSString *result = nil;
-    if (err != NULL) {
-        result = [@"invio swipe fallito: " stringByAppendingString:BSErrorMessage(err)];
-    }
-
-    // 5. Lascia arrivare il rilascio del dito, poi chiudi tutto.
-    [NSThread sleepForTimeInterval:0.06];
-    hid_universal_free(hid);
-    display_stream_free(stream);
-    return result;
+    return problems.count > 0 ? [problems componentsJoinedByString:@" | "] : nil;
 }
 
 - (nullable NSString *)sendTestSwipeWithIndigoFromRightEdge {
@@ -144,56 +149,58 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
         return @"non connesso al telefono";
     }
 
+    NSMutableArray<NSString *> *problems = [NSMutableArray array];
+    IdeviceFfiError *err = NULL;
+
     // 1. Display stream: senza stream attivo il telefono scarta gli eventi HID.
+    //    Se il servizio manca si continua lo stesso per vedere anche lo stato di Indigo.
     MediaStreamHandle *stream = NULL;
-    IdeviceFfiError *err = display_stream_start(_adapter, _handshake, 1, &stream);
+    err = display_stream_start(_adapter, _handshake, 1, &stream);
     if (err != NULL) {
-        return [@"display stream fallito: " stringByAppendingString:BSErrorMessage(err)];
+        [problems addObject:[@"display stream: " stringByAppendingString:BSErrorMessage(err)]];
+    } else {
+        [NSThread sleepForTimeInterval:0.35];
     }
 
-    // 2. Il telefono deve riconoscere le superfici HID come autenticate.
-    [NSThread sleepForTimeInterval:0.35];
-
-    // 3. Client Indigo.
+    // 2. Client Indigo.
     IndigoHidHandle *indigo = NULL;
     err = hid_indigo_connect_rsd(_adapter, _handshake, &indigo);
     if (err != NULL) {
-        NSString *message = BSErrorMessage(err);
+        [problems addObject:[@"HID indigo: " stringByAppendingString:BSErrorMessage(err)]];
+    } else {
+        // 3. Swipe Indigo con edge destro. Coordinate come frazioni dello schermo (0..1).
+        const double startX = 0.98;
+        const double endX = 0.35;
+        const double y = 0.5;
+        const uint64_t edgeRight = 4;   // DigitizerEdge::Right
+        const uint64_t eventStart = 0;  // DigitizerEventType::Start
+        const uint64_t eventPosition = 1;
+        const uint64_t eventEnd = 2;
+        const int steps = 10;           // come tools/src/hid.rs: 10 passi da 16 ms
+
+        err = hid_indigo_send_digitizer(indigo, startX, y, eventStart, edgeRight, 0);
+        for (int i = 1; i <= steps && err == NULL; i++) {
+            double t = (double)i / (double)(steps + 1);
+            double x = startX + (endX - startX) * t;
+            err = hid_indigo_send_digitizer(indigo, x, y, eventPosition, edgeRight, 0);
+            [NSThread sleepForTimeInterval:0.016];
+        }
+        if (err == NULL) {
+            err = hid_indigo_send_digitizer(indigo, endX, y, eventEnd, edgeRight, 0);
+        }
+        if (err != NULL) {
+            [problems addObject:[@"invio swipe Indigo: " stringByAppendingString:BSErrorMessage(err)]];
+        }
+
+        // 4. Lascia arrivare l'ultimo evento, poi chiudi il client.
+        [NSThread sleepForTimeInterval:0.06];
+        hid_indigo_free(indigo);
+    }
+
+    if (stream != NULL) {
         display_stream_free(stream);
-        return [@"HID indigo fallito: " stringByAppendingString:message];
     }
-
-    // 4. Swipe Indigo con edge destro. Coordinate come frazioni dello schermo (0..1).
-    const double startX = 0.98;
-    const double endX = 0.35;
-    const double y = 0.5;
-    const uint64_t edgeRight = 4;   // DigitizerEdge::Right
-    const uint64_t eventStart = 0;  // DigitizerEventType::Start
-    const uint64_t eventPosition = 1;
-    const uint64_t eventEnd = 2;
-    const int steps = 10;           // come tools/src/hid.rs: 10 passi da 16 ms
-
-    err = hid_indigo_send_digitizer(indigo, startX, y, eventStart, edgeRight, 0);
-    for (int i = 1; i <= steps && err == NULL; i++) {
-        double t = (double)i / (double)(steps + 1);
-        double x = startX + (endX - startX) * t;
-        err = hid_indigo_send_digitizer(indigo, x, y, eventPosition, edgeRight, 0);
-        [NSThread sleepForTimeInterval:0.016];
-    }
-    if (err == NULL) {
-        err = hid_indigo_send_digitizer(indigo, endX, y, eventEnd, edgeRight, 0);
-    }
-
-    NSString *result = nil;
-    if (err != NULL) {
-        result = [@"invio swipe Indigo fallito: " stringByAppendingString:BSErrorMessage(err)];
-    }
-
-    // 5. Lascia arrivare l'ultimo evento, poi chiudi tutto.
-    [NSThread sleepForTimeInterval:0.06];
-    hid_indigo_free(indigo);
-    display_stream_free(stream);
-    return result;
+    return problems.count > 0 ? [problems componentsJoinedByString:@" | "] : nil;
 }
 
 - (void)disconnect {

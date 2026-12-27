@@ -95,6 +95,40 @@ Build del 27/12/2026 (run 52159489501, commit `c3a57c4`): successo. Nel binario 
 `NSBonjourServices = _remotepairing._tcp`. IPA: 788.058 byte, sha256
 `123f15c44f2de912f1b0a3192de2d2732ebf82609817e845c754e090d622afc0`. Prova su iPhone: da fare.
 
+### Primo errore dei pulsanti: manca la DDI 27 (27/12/2026)
+
+Con il tunnel RPPairing attivo i due pulsanti hanno dato:
+
+```
+Swipe touchscreen fallito: display stream fallito: [21/0] ServiceNotFound
+Swipe Indigo edge destro fallito: display stream fallito: [21/0] ServiceNotFound
+```
+
+`[21/0]` e `ServiceNotFound`: il telefono non annuncia `com.apple.coredevice.displayservice`.
+Non e un problema di codice o di pairing: da iOS 17 in poi i servizi `com.apple.coredevice.*`
+(display, HID, screenshot, app, file) sono forniti dai daemon dentro la **Developer Disk Image**
+(DDI), non dal sistema. La DDI si smonta a ogni riavvio e va montata di nuovo. Senza DDI il
+tunnel RSD espone solo i servizi di base (circa 76) e `displayservice`, `hid.indigo`,
+`hid.universalhidservice` e `screencaptureservice` non ci sono.
+
+Fonti: pymobiledevice3, guida troubleshooting ("The `com.apple.coredevice.*` services ... are not
+part of iOS: daemons inside the mounted DeveloperDiskImage provide them"); issue pymobiledevice3
+#2197 (servizi assenti = DDI vecchia o non montata; con la DDI 27 i servizi RSD passano a 221).
+
+Da iOS 27 la DDI e un **Cryptex1** (`com.apple.MobileAsset.DDI`) e si installa via `cryptexd`.
+Si puo montare senza Mac con **StikDebug 3.1.11 o successivo** (installa la DDI cryptex
+all'avvio di una sessione JIT); la prima volta serve internet. La DDI resta montata fino a un
+aggiornamento o a un reset (non serve rimontarla a ogni riavvio).
+
+Cambi in BackSwipe dopo questo errore:
+
+- I due pulsanti provano **display stream e HID entrambi** e riportano l'esito di tutti i passaggi
+  in una riga (`display stream: ... | HID ...: ...`), invece di fermarsi al primo errore.
+- Se `displayservice` non c'e, l'app lo dice nella sezione 2 e 4 e disabilita i due pulsanti:
+  "Manca la DDI 27 ... montala con StikDebug, poi Disconnetti e Connetti".
+
+Prossimo passo: montare la DDI 27 sul telefono (StikDebug), riconnettersi e riprovare i pulsanti.
+
 ### Binding aggiunti a `idevice-ffi`
 
 Tutto e sotto la nuova feature Cargo `display_stream`
@@ -161,7 +195,8 @@ piano. Nel log compare "Swipe <metodo> inviato" oppure "Swipe <metodo> fallito: 
   screen-mirroring di pymobiledevice3). Per questo la prova apre lo stream solo per il gesto.
   Un'app sempre in ascolto avrebbe questo problema.
 - **DDI 27**: senza la Developer Disk Image di Xcode 27 montata, `dtuhidd`, `displayservice` e
-  `universalhidservice` non compaiono nell'elenco RSD.
+  `universalhidservice` non compaiono nell'elenco RSD. Errore tipico: `[21/0] ServiceNotFound`.
+  Su iOS 27 la DDI e un cryptex; si monta per esempio con StikDebug 3.1.11+.
 - **Nessuna conferma**: i report HID non hanno risposta. "Inviato" non vuol dire "eseguito".
 - **Aggiornamenti iOS**: i servizi sono privati e possono cambiare.
 - **Background**: l'app in secondo piano viene sospesa; il keep-alive manca.
@@ -188,7 +223,7 @@ privato non pubblicato, oppure il video esagera.
 | Fase | Cosa serve | Stato |
 | --- | --- | --- |
 | 1. Tunnel + servizi | pairing file RPPairing, LocalDevVPN, Bonjour per la porta, `tunnel_create_rppairing`, RSD | Fatto nel codice; su iPhone il vecchio lockdown dava `Broken pipe`, RPPairing da riprovare |
-| 2. Inviare lo swipe | binding FFI + due pulsanti di prova (touchscreen, Indigo) | IPA non firmato compilato da GitHub Actions; non provato su iPhone |
+| 2. Inviare lo swipe | binding FFI + due pulsanti di prova (touchscreen, Indigo) + DDI 27 montata | Su iPhone il tunnel funziona; i pulsanti danno `ServiceNotFound` perche la DDI 27 non e montata. Da riprovare dopo il mount |
 | 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato** |
 | 4. Restare attiva in background | background mode `location` + keep-alive | Da fare |
 

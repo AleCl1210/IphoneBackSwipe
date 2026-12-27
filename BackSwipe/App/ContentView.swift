@@ -106,6 +106,11 @@ struct ContentView: View {
 
     private var touchSection: some View {
         Section("4. Prova swipe (HID)") {
+            if !model.developerImageReady {
+                Text("Manca la DDI 27 (Developer Disk Image). I servizi display e HID vivono dentro la DDI: senza, il telefono non li annuncia. Montala per esempio con StikDebug, poi premi Disconnetti e Connetti.")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+            }
             Button {
                 model.sendTestSwipe(.touchscreen)
             } label: {
@@ -117,7 +122,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .disabled(model.runningTest != nil || model.isConnecting)
+            .disabled(model.runningTest != nil || model.isConnecting || !model.developerImageReady)
 
             Button {
                 model.sendTestSwipe(.indigo)
@@ -130,7 +135,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .disabled(model.runningTest != nil || model.isConnecting)
+            .disabled(model.runningTest != nil || model.isConnecting || !model.developerImageReady)
 
             Text("Ogni pulsante avvia il display stream, aspetta 0,35 s, invia lo swipe sintetico dal bordo destro verso il centro e chiude subito il stream. Il primo usa i report touchscreen (universalhidservice), il secondo gli eventi Indigo con edge destro.")
                 .font(.caption2)
