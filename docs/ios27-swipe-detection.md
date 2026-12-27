@@ -129,6 +129,29 @@ Cambi in BackSwipe dopo questo errore:
 
 Prossimo passo: montare la DDI 27 sul telefono (StikDebug), riconnettersi e riprovare i pulsanti.
 
+#### Prova dopo il primo avviso: ancora 64 servizi (27/12/2026)
+
+Dopo aver riconnesso, BackSwipe mostra `64 servizi attivi`: meno dei ~76 di base e molto meno
+dei 221 con la DDI 27. La DDI non e montata. Passi per montarla con StikDebug:
+
+1. Usare **StikDebug 3.2.2** (o 3.1.11 - 3.2.2): usano LocalDevVPN come BackSwipe. La 3.3.0
+   (10/12/2026) ha tolto LocalDevVPN e usa Clash Mi (loopback.yaml), quindi non va con questa
+   configurazione. Il pairing file per StikDebug si mette con iloader (Manage Pairing File ->
+   Place) o da Impostazioni -> Pair a Device in StikDebug.
+2. Attivare Wi-Fi con internet, LocalDevVPN e Modalita sviluppatore. Aprire Safari e
+   controllare che github.com si apra (la DDI si scarica da GitHub).
+3. Aprire StikDebug: al primo avvio scarica e monta la DDI da solo. Se non lo fa, toccare
+   `Enable JIT` e scegliere un'app (per esempio BackSwipe); il mount parte prima di
+   agganciare l'app. Se compare un errore, Impostazioni -> Advanced -> `Redownload DDI`.
+   La DDI resta montata fino a un aggiornamento o a un reset.
+4. Chiudere StikDebug, aprire BackSwipe, toccare Disconnetti e poi Connetti. La sezione 2 deve
+   mostrare circa 221 servizi e la sezione 3 `OK` su `com.apple.coredevice.displayservice`,
+   `com.apple.coredevice.hid.universalhidservice` e `com.apple.coredevice.hid.indigo`.
+
+Se StikDebug non monta (errore `DDI Mount Failed` o simile): aggiornare/riscaricare StikDebug
+3.2.2, controllare che il pairing file sia quello giusto, poi come ultimo tentativo spegnere e
+riaccendere la Modalita sviluppatore con un riavvio (workaround dell'issue StikDebug #478).
+
 Build con questi cambi: run 52166689735 (commit `60da4f7`), successo. IPA 789.917 byte,
 sha256 `45176826081754bf4a84f5c9f14fe30bdd210de453f56e7f35f9cc41ad4f0c58`; nel binario c'e
 la stringa "Manca la DDI 27".

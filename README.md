@@ -143,11 +143,15 @@ Prossimi passi:
 
 1. **Montare la DDI 27 sull'iPhone** (Developer Disk Image). Su iPhone la connessione RPPairing
    ora funziona, ma i pulsanti danno `display stream fallito: [21/0] ServiceNotFound`: i servizi
-   display e HID vivono dentro la DDI e senza DDI il telefono non li annuncia. Da iOS 27 la DDI
-   e un cryptex: si monta senza Mac con StikDebug 3.1.11 o successivo (serve internet la prima
-   volta). Resta montata fino a un aggiornamento o a un reset.
-2. Con la DDI montata: riconnettersi in BackSwipe e riprovare i due pulsanti (la sezione 3 deve
-   mostrare `OK` su `displayservice`, `universalhidservice` e `hid.indigo`).
+   display e HID vivono dentro la DDI e senza DDI il telefono non li annuncia. Dopo la prima
+   riconnessione BackSwipe mostra ancora `64 servizi attivi`, quindi la DDI non e montata. Da
+   iOS 27 la DDI e un cryptex: si monta senza Mac con StikDebug 3.1.11 - 3.2.2 (serve internet
+   la prima volta; la 3.3.0 non usa piu LocalDevVPN). In StikDebug: Wi-Fi e LocalDevVPN attive,
+   poi `Enable JIT` su un'app per far partire il mount; se serve, Impostazioni -> Advanced ->
+   `Redownload DDI`. Resta montata fino a un aggiornamento o a un reset.
+2. Con la DDI montata: riconnettersi in BackSwipe e riprovare i due pulsanti (la sezione 2 deve
+   mostrare circa 221 servizi e la sezione 3 `OK` su `displayservice`, `universalhidservice` e
+   `hid.indigo`).
 3. Fare gli esperimenti della nota per capire se i tocchi delle altre app si possono leggere.
 4. Aggiungere il keep-alive in background (background mode `location`).
 5. Firmare l'IPA con il proprio account e installarlo (vedi paragrafo 4).
