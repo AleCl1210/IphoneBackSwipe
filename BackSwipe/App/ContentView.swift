@@ -3,6 +3,7 @@ import UniformTypeIdentifiers
 
 struct ContentView: View {
     @StateObject private var model = BackSwipeModel()
+    @ObservedObject private var keepAlive = BackgroundKeepAlive.shared
     @State private var showImporter = false
 
     var body: some View {
@@ -10,6 +11,7 @@ struct ContentView: View {
             Form {
                 pairingSection
                 connectionSection
+                backgroundSection
                 if !model.services.isEmpty {
                     servicesSection
                 }
@@ -88,8 +90,23 @@ struct ContentView: View {
         }
     }
 
+    private var backgroundSection: some View {
+        Section("3. Restare attiva in background") {
+            Toggle("Resta attiva in background", isOn: Binding(
+                get: { model.backgroundKeepAlive },
+                set: { model.setBackgroundKeepAlive($0) }
+            ))
+            Text(keepAlive.status)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text("Usa audio silenzioso e posizione (come StikDebug) per non essere sospesa quando cambi app. iOS mostra l'indicatore blu della posizione. La posizione non viene salvata ne inviata. Attivala prima di cambiare app.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
     private var servicesSection: some View {
-        Section("3. Servizi RSD utili") {
+        Section("4. Servizi RSD utili") {
             ForEach(model.interesting) { item in
                 HStack(spacing: 8) {
                     Image(systemName: item.present ? "checkmark.circle.fill" : "xmark.circle")
@@ -105,12 +122,29 @@ struct ContentView: View {
     }
 
     private var touchSection: some View {
-        Section("4. Prova swipe (HID)") {
+        Section("5. Prova swipe (HID)") {
             if !model.developerImageReady {
                 Text("Manca la DDI 27 (Developer Disk Image). I servizi display e HID vivono dentro la DDI: senza, il telefono non li annuncia. Montala per esempio con StikDebug, poi premi Disconnetti e Connetti.")
                     .font(.caption)
                     .foregroundStyle(.orange)
             }
+            Button {
+                model.scheduleBackSwipe()
+            } label: {
+                HStack {
+                    Text("Gesto indietro tra 5 secondi")
+                    if model.backSwipeScheduled {
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(model.runningTest != nil || model.backSwipeScheduled || model.isConnecting || !model.developerImageReady)
+
+            Text("Toccalo, poi passa a un'altra app che ha una schermata precedente (Impostazioni > Generali, Note, Telegram) e aspetta 5 secondi. BackSwipe invia lo swipe indietro di sistema: dal bordo sinistro esatto verso destra, in ~0,2 s. Serve il keep-alive attivo, altrimenti iOS sospende BackSwipe appena cambi app.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+
             Button {
                 model.sendTestSwipe(.touchscreen)
             } label: {
@@ -122,7 +156,7 @@ struct ContentView: View {
                     }
                 }
             }
-            .disabled(model.runningTest != nil || model.isConnecting || !model.developerImageReady)
+            .disabled(model.runningTest != nil || model.backSwipeScheduled || model.isConnecting || !model.developerImageReady)
 
             Button {
                 model.sendTestSwipe(.indigo)
@@ -135,9 +169,9 @@ struct ContentView: View {
                     }
                 }
             }
-            .disabled(model.runningTest != nil || model.isConnecting || !model.developerImageReady)
+            .disabled(model.runningTest != nil || model.backSwipeScheduled || model.isConnecting || !model.developerImageReady)
 
-            Text("Ogni pulsante avvia il display stream, aspetta 0,35 s, invia lo swipe sintetico dal bordo destro verso il centro e chiude subito il stream. Il primo usa i report touchscreen (universalhidservice), il secondo gli eventi Indigo con edge destro.")
+            Text("I due pulsanti con \"Swipe bordo destro\" provano l'invio senza effetto visibile (il bordo destro non ha un gesto di sistema): avviano il display stream, aspettano 0,35 s, mandano lo swipe sintetico dal bordo destro verso il centro e chiudono subito il stream. Il primo usa i report touchscreen (universalhidservice), il secondo gli eventi Indigo con edge destro.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

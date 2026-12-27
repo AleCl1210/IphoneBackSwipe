@@ -127,9 +127,13 @@ Gia presente:
 - `BackSwipe/` - app SwiftUI + ponte Objective-C `Bridge/IdeviceBridge.m` che usa `idevice-ffi`:
   pairing file RPPairing, tunnel RemotePairing (`tunnel_create_rppairing`) verso `10.7.0.1`
   (porta trovata con Bonjour, ripiego 49152), handshake RSD ed elenco servizi. Sezione
-  "Prova swipe (HID)": due pulsanti che avviano display stream + HID
-  e inviano uno swipe dal bordo destro verso il centro: il primo con i report touchscreen
+  "Prova swipe (HID)": un pulsante "Gesto indietro tra 5 secondi" (swipe sintetico dal bordo
+  sinistro, il vero gesto indietro di iOS, da provare in un'altra app) e due pulsanti di prova
+  che inviano uno swipe dal bordo destro verso il centro: il primo con i report touchscreen
   (`universalhidservice`), il secondo con gli eventi Indigo (edge destro), per confronto.
+- `BackSwipe/App/BackgroundKeepAlive.swift` + `UIBackgroundModes` (`audio`, `location`) in
+  `Info.plist`: audio silenzioso in loop e posizione a bassa precisione (come StikDebug) per
+  restare attiva quando si cambia app; interruttore "Resta attiva in background".
 - `patches/idevice-ffi-hid-display.patch` - binding FFI aggiunti a `idevice-ffi`: HID
   (`universalhidservice`, `indigo`) e display stream (`display_stream_start`/`free`).
 - `scripts/build-idevice.sh` - applica la patch e compila `libidevice_ffi.a` per iOS.
@@ -149,9 +153,12 @@ Prossimi passi:
    la prima volta; la 3.3.0 non usa piu LocalDevVPN). In StikDebug: Wi-Fi e LocalDevVPN attive,
    poi `Enable JIT` su un'app per far partire il mount; se serve, Impostazioni -> Advanced ->
    `Redownload DDI`. Resta montata fino a un aggiornamento o a un reset.
-2. Con la DDI montata: riconnettersi in BackSwipe e riprovare i due pulsanti (la sezione 2 deve
-   mostrare circa 221 servizi e la sezione 3 `OK` su `displayservice`, `universalhidservice` e
-   `hid.indigo`).
-3. Fare gli esperimenti della nota per capire se i tocchi delle altre app si possono leggere.
-4. Aggiungere il keep-alive in background (background mode `location`).
-5. Firmare l'IPA con il proprio account e installarlo (vedi paragrafo 4).
+2. Con la DDI montata e l'IPA nuovo: aprire BackSwipe, Connetti (la sezione 4 deve mostrare
+   circa 221 servizi e `OK` su `displayservice`, `universalhidservice` e `hid.indigo`), attivare
+   "Resta attiva in background", toccare "Gesto indietro tra 5 secondi" e passare a
+   Impostazioni > Generali (o Note, Telegram): dopo 5 s la pagina deve tornare indietro.
+   Se funziona, provare anche i due pulsanti "Swipe bordo destro".
+3. Trovare il canale per leggere lo swipe fisico dell'utente nelle altre app (candidato: AXAudit
+   selection mode, ma su iOS 27 consuma i tocchi; esperimenti nella nota) e capire come fare il
+   back nelle app senza gesto nativo (Gmail).
+4. Firmare l'IPA con il proprio account e installarlo (vedi paragrafo 4).

@@ -95,7 +95,11 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
     return nil;
 }
 
-- (nullable NSString *)sendTestSwipeFromRightEdge {
+- (nullable NSString *)swipeTouchscreenFromX:(uint16_t)startX
+                                          toX:(uint16_t)endX
+                                            y:(uint16_t)y
+                                        steps:(uint32_t)steps
+                                      delayMs:(uint64_t)delayMs {
     if (_adapter == NULL || _handshake == NULL) {
         return @"non connesso al telefono";
     }
@@ -121,13 +125,7 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
     if (err != NULL) {
         [problems addObject:[@"HID universalhidservice: " stringByAppendingString:BSErrorMessage(err)]];
     } else {
-        // 3. Swipe: coordinate normalizzate 0..65535 (0 = alto/sinistra, 65535 = basso/destra).
-        const uint16_t startX = 64500;  // ~98,4%: vicino al bordo destro
-        const uint16_t endX = 22000;    // ~33,6%: verso il centro dello schermo
-        const uint16_t y = 32768;       // ~50% dell'altezza
-        const uint32_t steps = 24;      // ~0,25 s in tutto
-        const uint64_t delayMs = 10;
-
+        // 3. Drag: coordinate normalizzate 0..65535 (0 = alto/sinistra, 65535 = basso/destra).
         err = hid_universal_drag(hid, startX, y, endX, y, steps, delayMs);
         if (err != NULL) {
             [problems addObject:[@"invio swipe: " stringByAppendingString:BSErrorMessage(err)]];
@@ -142,6 +140,18 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
         display_stream_free(stream);
     }
     return problems.count > 0 ? [problems componentsJoinedByString:@" | "] : nil;
+}
+
+- (nullable NSString *)sendTestSwipeFromRightEdge {
+    // Bordo destro (~98,4%) verso il centro (~33,6%), ~0,25 s.
+    return [self swipeTouchscreenFromX:64500 toX:22000 y:32768 steps:24 delayMs:10];
+}
+
+- (nullable NSString *)sendBackSwipeFromLeftEdge {
+    // Gesto indietro di sistema: parte dal bordo sinistro esatto (x = 0) e va
+    // verso destra (~61% della larghezza) in ~0,2 s, abbastanza veloce da
+    // essere letto come "fling" e far scattare il back.
+    return [self swipeTouchscreenFromX:0 toX:40000 y:32768 steps:20 delayMs:10];
 }
 
 - (nullable NSString *)sendTestSwipeWithIndigoFromRightEdge {

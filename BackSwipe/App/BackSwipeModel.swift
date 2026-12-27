@@ -27,6 +27,10 @@ final class BackSwipeModel: ObservableObject {
     @Published var isConnecting: Bool = false
     @Published var connected: Bool = false
     @Published var runningTest: SwipeTest?
+    /// Vero mentre e in corso l'attesa del "gesto indietro tra 5 secondi".
+    @Published var backSwipeScheduled: Bool = false
+    /// Vero quando il keep-alive in background (audio + posizione) e attivo.
+    @Published var backgroundKeepAlive: Bool = false
     @Published var status: String = "Importa il pairing file per iniziare."
     @Published var log: [String] = []
     @Published var services: [String] = []
@@ -127,6 +131,41 @@ final class BackSwipeModel: ObservableObject {
         } else {
             status = "Connesso, ma manca la Developer Disk Image (DDI) 27: display e HID non sono disponibili."
             appendLog("Manca la DDI 27 (displayservice assente). Montala con StikDebug, poi riconnetti.")
+        }
+    }
+
+    /// Accende o spegne il keep-alive in background (audio silenzioso + posizione).
+    func setBackgroundKeepAlive(_ enabled: Bool) {
+        backgroundKeepAlive = enabled
+        if enabled {
+            BackgroundKeepAlive.shared.start()
+            appendLog("Keep-alive background avviato: \(BackgroundKeepAlive.shared.status)")
+        } else {
+            BackgroundKeepAlive.shared.stop()
+            appendLog("Keep-alive background fermato")
+        }
+    }
+
+    /// Invia il gesto indietro sintetico (swipe dal bordo sinistro) dopo `delay`
+    /// secondi. Serve per provarlo in un'altra app: si tocca il pulsante, si
+    /// passa per esempio a Impostazioni > Generali e si aspetta. Senza keep-alive
+    /// iOS sospende BackSwipe appena si cambia app e lo swipe non parte.
+    func scheduleBackSwipe(after delay: Double = 5) {
+        guard connected, !backSwipeScheduled, runningTest == nil else { return }
+        backSwipeScheduled = true
+        appendLog("Gesto indietro tra \(Int(delay)) s: passa a un'altra app (per esempio Impostazioni > Generali)")
+
+        Task.detached(priority: .userInitiated) { [connection] in
+            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            let error = connection.sendBackSwipeFromLeftEdge()
+            await MainActor.run {
+                self.backSwipeScheduled = false
+                if let error {
+                    self.appendLog("Gesto indietro fallito: \(error)")
+                } else {
+                    self.appendLog("Gesto indietro inviato: swipe dal bordo sinistro")
+                }
+            }
         }
     }
 

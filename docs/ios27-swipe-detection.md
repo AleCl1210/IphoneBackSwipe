@@ -144,8 +144,8 @@ dei 221 con la DDI 27. La DDI non e montata. Passi per montarla con StikDebug:
    `Enable JIT` e scegliere un'app (per esempio BackSwipe); il mount parte prima di
    agganciare l'app. Se compare un errore, Impostazioni -> Advanced -> `Redownload DDI`.
    La DDI resta montata fino a un aggiornamento o a un reset.
-4. Chiudere StikDebug, aprire BackSwipe, toccare Disconnetti e poi Connetti. La sezione 2 deve
-   mostrare circa 221 servizi e la sezione 3 `OK` su `com.apple.coredevice.displayservice`,
+4. Chiudere StikDebug, aprire BackSwipe, toccare Disconnetti e poi Connetti. La sezione 4 deve
+   mostrare circa 221 servizi e `OK` su `com.apple.coredevice.displayservice`,
    `com.apple.coredevice.hid.universalhidservice` e `com.apple.coredevice.hid.indigo`.
 
 Se StikDebug non monta (errore `DDI Mount Failed` o simile): aggiornare/riscaricare StikDebug
@@ -155,6 +155,55 @@ riaccendere la Modalita sviluppatore con un riavvio (workaround dell'issue StikD
 Build con questi cambi: run 52166689735 (commit `60da4f7`), successo. IPA 789.917 byte,
 sha256 `45176826081754bf4a84f5c9f14fe30bdd210de453f56e7f35f9cc41ad4f0c58`; nel binario c'e
 la stringa "Manca la DDI 27".
+
+### Cosa manca per arrivare al BackSwipe del video (27/12/2026)
+
+La descrizione del video (YouTube, 26/12/2026) conferma cosa fa l'app di Stockdroid:
+"legge i tocchi su tutto il telefono"; resta attiva in background; funziona dall'orlo destro e
+sinistro; provata su iPhone 18 Pro con iOS 27.2 in Note, Gmail, Telegram e Amazon ("quasi
+ovunque", con swipe che a volte falliscono); con Apple ID gratuito va reinstallata ogni 7 giorni.
+
+Pezzi che servono e stato attuale:
+
+1. **DDI 27 montata.** Bloccata qui: il telefono mostra 64 servizi (senza DDI). Serve StikDebug
+   3.1.11 - 3.2.2 come scritto sopra. Senza DDI non si puo provare nulla di HID.
+2. **Mandare il gesto indietro.** Su iPhone il gesto indietro e lo swipe dal **bordo sinistro**
+   esatto (x = 0), veloce; il bordo destro non ha un gesto di sistema. Fonti: AXe
+   (`docs/device-protocols.md`: edge 1 = left = back), DIYgod/pinky (`docs/notes/ios.md`: "Back
+   is a left-edge swipe and works"; lo swipe deve partire da x = 0 e "lift moving", ~250 ms).
+   Quindi BackSwipe deve: vedere lo swipe dell'utente dal bordo destro e inviare uno swipe
+   sintetico dal bordo sinistro.
+   - Nuovo metodo `sendBackSwipeFromLeftEdge` nel ponte: display stream, attesa 0,35 s, client
+     HID universale, drag da (0, 32768) a (40000, 32768) = 0% -> 61% della larghezza, 20 passi
+     da 10 ms (~0,2 s), rilascio.
+   - Nuovo pulsante "Gesto indietro tra 5 secondi": si tocca, si passa a un'altra app
+     (Impostazioni > Generali, Note, Telegram) e dopo 5 s parte lo swipe sintetico. Serve a
+     vedere l'effetto in un'altra app senza avere ancora il rilevamento.
+3. **Restare attiva in background.** Fatto nel codice: `UIBackgroundModes` = `audio` +
+   `location`, `BackgroundKeepAlive.swift` (audio silenzioso in loop con AVAudioEngine +
+   posizione a bassa precisione con CLLocationManager, come StikDebug 3.2.2), interruttore
+   "Resta attiva in background". iOS mostra l'indicatore blu della posizione. Da provare su
+   iPhone: BackSwipe deve restare viva e far partire lo swipe dopo il cambio app.
+4. **Vedere lo swipe fisico dell'utente mentre e in un'altra app.** E il pezzo non ancora
+   risolto. Candidati trovati il 27/12/2026:
+   - **AXAudit selection mode**: servizio `com.apple.accessibility.axAuditDaemon.remoteserver`
+     (DTX; anche come `.shim.remote` sul tunnel RSD), `deviceInspectorSetMonitoredEventType: 2`
+     e il telefono manda `hostInspectorCurrentElementChanged:` sull'elemento sotto il dito (visto
+     con un dito vero e con un tap sintetico, note ipb 2026-10-09). Ma su iOS 17+ e in
+     particolare su iOS 27 la selection mode **consuma** i tocchi: l'app sotto il dito non li
+     riceve (go-ios PR #823, commento in `accessibility_control.go`). Da provare: quali tipi di
+     evento (0, 1, 2) sono ammessi da `deviceInspectorSupportedEventTypes`, se il tipo 1 osserva
+     senza consumare, e cosa arriva in `hostInspectorNotificationReceived:`.
+   - **Accessibilita (`remoteAXService`)**: push dell'albero AX (`clientNeedsAccessibility: YES`,
+     come Device Hub); utile per sapere app in primo piano e albero, non manda i tocchi.
+   - **syslog / os_trace** durante un tocco fisico: vedere se `backboardd` o `dtuhidd`
+     scrivono eventi con coordinate (esperimento 3 sotto).
+   - Lettura diretta IOHID (`IOHIDEventSystemClient` tipo Monitor) richiede
+     `com.apple.private.hid.client.event-monitor`: un'app firmata con Apple ID gratuito non puo
+     averlo.
+5. **App senza back nativo** (Gmail apre il menu laterale sul bordo sinistro): nel video lo
+   swipe destro torna indietro anche li. Da capire come: forse tap sul pulsante indietro in alto
+   a sinistra (via HID, trovato con l'albero AX). Aperto.
 
 ### Binding aggiunti a `idevice-ffi`
 
@@ -250,9 +299,9 @@ privato non pubblicato, oppure il video esagera.
 | Fase | Cosa serve | Stato |
 | --- | --- | --- |
 | 1. Tunnel + servizi | pairing file RPPairing, LocalDevVPN, Bonjour per la porta, `tunnel_create_rppairing`, RSD | Fatto nel codice; su iPhone il vecchio lockdown dava `Broken pipe`, RPPairing da riprovare |
-| 2. Inviare lo swipe | binding FFI + due pulsanti di prova (touchscreen, Indigo) + DDI 27 montata | Su iPhone il tunnel funziona; i pulsanti danno `ServiceNotFound` perche la DDI 27 non e montata. Da riprovare dopo il mount |
-| 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato** |
-| 4. Restare attiva in background | background mode `location` + keep-alive | Da fare |
+| 2. Inviare lo swipe | binding FFI + pulsanti di prova (gesto indietro da sinistra, touchscreen, Indigo) + DDI 27 montata | Nel codice c'e anche il gesto indietro (`sendBackSwipeFromLeftEdge`, pulsante "Gesto indietro tra 5 secondi"); su iPhone il tunnel funziona ma i pulsanti danno `ServiceNotFound` perche la DDI 27 non e montata. Da riprovare dopo il mount |
+| 3. Capire quando l'utente striscia | canale di lettura tocchi | **Non trovato**; candidato AXAudit selection mode (ma consuma i tocchi) |
+| 4. Restare attiva in background | background mode `audio` + `location` + keep-alive | Fatto nel codice (`BackgroundKeepAlive.swift`); da provare su iPhone |
 
 Piste per la fase 3, se nessun esperimento funziona:
 

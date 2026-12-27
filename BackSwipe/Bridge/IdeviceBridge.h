@@ -41,6 +41,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// Restituisce nil se gli eventi sono stati inviati, oppure il messaggio di errore.
 - (nullable NSString *)sendTestSwipeWithIndigoFromRightEdge;
 
+/// Gesto "indietro" vero e proprio: display stream + client HID universale,
+/// poi swipe dal bordo sinistro esatto (x = 0) verso destra (~61% della
+/// larghezza) in ~0,2 s. Su iOS il gesto indietro e lo swipe dal bordo
+/// sinistro: il bordo destro non ha un gesto di sistema, quindi BackSwipe
+/// trasformera lo swipe destro dell'utente in questo swipe sinistro.
+/// Restituisce nil se lo swipe e stato inviato, oppure il messaggio di errore.
+- (nullable NSString *)sendBackSwipeFromLeftEdge;
+
 @end
 
 NS_ASSUME_NONNULL_END

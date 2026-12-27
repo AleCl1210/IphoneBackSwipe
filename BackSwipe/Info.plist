@@ -33,6 +33,15 @@
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
 	</array>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>location</string>
+	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>BackSwipe usa la posizione solo per restare attiva in background. La posizione non viene salvata ne inviata.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>BackSwipe usa la posizione solo per restare attiva in background mentre aspetti uno swipe. La posizione non viene salvata ne inviata.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
