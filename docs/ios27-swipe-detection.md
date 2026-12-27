@@ -129,6 +129,10 @@ Cambi in BackSwipe dopo questo errore:
 
 Prossimo passo: montare la DDI 27 sul telefono (StikDebug), riconnettersi e riprovare i pulsanti.
 
+Build con questi cambi: run 52166689735 (commit `60da4f7`), successo. IPA 789.917 byte,
+sha256 `45176826081754bf4a84f5c9f14fe30bdd210de453f56e7f35f9cc41ad4f0c58`; nel binario c'e
+la stringa "Manca la DDI 27".
+
 ### Binding aggiunti a `idevice-ffi`
 
 Tutto e sotto la nuova feature Cargo `display_stream`
