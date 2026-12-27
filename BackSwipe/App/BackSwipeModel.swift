@@ -8,12 +8,25 @@ struct ServiceCheck: Identifiable {
     var id: String { name }
 }
 
+/// I due metodi di iniezione da confrontare nella prova.
+enum SwipeTest: Equatable {
+    case touchscreen
+    case indigo
+
+    var title: String {
+        switch self {
+        case .touchscreen: return "touchscreen"
+        case .indigo: return "Indigo edge destro"
+        }
+    }
+}
+
 @MainActor
 final class BackSwipeModel: ObservableObject {
     @Published var hasPairingFile: Bool = PairingStore.hasPairingFile
     @Published var isConnecting: Bool = false
     @Published var connected: Bool = false
-    @Published var isSendingSwipe: Bool = false
+    @Published var runningTest: SwipeTest?
     @Published var status: String = "Importa il pairing file per iniziare."
     @Published var log: [String] = []
     @Published var services: [String] = []
@@ -114,21 +127,27 @@ final class BackSwipeModel: ObservableObject {
         appendLog("Disconnesso")
     }
 
-    /// Prova completa: display stream, client HID universale, swipe dal bordo
-    /// destro verso il centro, poi chiusura di stream e client.
-    func sendTestSwipe() {
-        guard connected, !isSendingSwipe else { return }
-        isSendingSwipe = true
-        appendLog("Prova swipe: avvio display stream + HID...")
+    /// Prova completa con il metodo scelto: display stream, client HID, swipe
+    /// dal bordo destro verso il centro, poi chiusura di stream e client.
+    func sendTestSwipe(_ test: SwipeTest) {
+        guard connected, runningTest == nil else { return }
+        runningTest = test
+        appendLog("Prova swipe \(test.title): avvio display stream + HID...")
 
         Task.detached(priority: .userInitiated) { [connection] in
-            let error = connection.sendTestSwipeFromRightEdge()
+            let error: String?
+            switch test {
+            case .touchscreen:
+                error = connection.sendTestSwipeFromRightEdge()
+            case .indigo:
+                error = connection.sendTestSwipeWithIndigoFromRightEdge()
+            }
             await MainActor.run {
-                self.isSendingSwipe = false
+                self.runningTest = nil
                 if let error {
-                    self.appendLog("Swipe fallito: \(error)")
+                    self.appendLog("Swipe \(test.title) fallito: \(error)")
                 } else {
-                    self.appendLog("Swipe inviato: bordo destro -> centro (x 98% -> 34%)")
+                    self.appendLog("Swipe \(test.title) inviato: bordo destro -> centro")
                 }
             }
         }

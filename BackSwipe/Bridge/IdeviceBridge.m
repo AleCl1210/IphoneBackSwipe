@@ -196,6 +196,63 @@ static NSString *BSErrorMessage(IdeviceFfiError *err) {
     return result;
 }
 
+- (nullable NSString *)sendTestSwipeWithIndigoFromRightEdge {
+    if (_adapter == NULL || _handshake == NULL) {
+        return @"non connesso al telefono";
+    }
+
+    // 1. Display stream: senza stream attivo il telefono scarta gli eventi HID.
+    MediaStreamHandle *stream = NULL;
+    IdeviceFfiError *err = display_stream_start(_adapter, _handshake, 1, &stream);
+    if (err != NULL) {
+        return [@"display stream fallito: " stringByAppendingString:BSErrorMessage(err)];
+    }
+
+    // 2. Il telefono deve riconoscere le superfici HID come autenticate.
+    [NSThread sleepForTimeInterval:0.35];
+
+    // 3. Client Indigo.
+    IndigoHidHandle *indigo = NULL;
+    err = hid_indigo_connect_rsd(_adapter, _handshake, &indigo);
+    if (err != NULL) {
+        NSString *message = BSErrorMessage(err);
+        display_stream_free(stream);
+        return [@"HID indigo fallito: " stringByAppendingString:message];
+    }
+
+    // 4. Swipe Indigo con edge destro. Coordinate come frazioni dello schermo (0..1).
+    const double startX = 0.98;
+    const double endX = 0.35;
+    const double y = 0.5;
+    const uint64_t edgeRight = 4;   // DigitizerEdge::Right
+    const uint64_t eventStart = 0;  // DigitizerEventType::Start
+    const uint64_t eventPosition = 1;
+    const uint64_t eventEnd = 2;
+    const int steps = 10;           // come tools/src/hid.rs: 10 passi da 16 ms
+
+    err = hid_indigo_send_digitizer(indigo, startX, y, eventStart, edgeRight, 0);
+    for (int i = 1; i <= steps && err == NULL; i++) {
+        double t = (double)i / (double)(steps + 1);
+        double x = startX + (endX - startX) * t;
+        err = hid_indigo_send_digitizer(indigo, x, y, eventPosition, edgeRight, 0);
+        [NSThread sleepForTimeInterval:0.016];
+    }
+    if (err == NULL) {
+        err = hid_indigo_send_digitizer(indigo, endX, y, eventEnd, edgeRight, 0);
+    }
+
+    NSString *result = nil;
+    if (err != NULL) {
+        result = [@"invio swipe Indigo fallito: " stringByAppendingString:BSErrorMessage(err)];
+    }
+
+    // 5. Lascia arrivare l'ultimo evento, poi chiudi tutto.
+    [NSThread sleepForTimeInterval:0.06];
+    hid_indigo_free(indigo);
+    display_stream_free(stream);
+    return result;
+}
+
 - (void)disconnect {
     if (_handshake != NULL) {
         rsd_handshake_free(_handshake);

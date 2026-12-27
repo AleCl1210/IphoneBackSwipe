@@ -1,8 +1,8 @@
 name: Build unsigned IPA
 
 on:
+  # Push su qualsiasi branch (cosi la build parte anche dalla pull request) e avvio manuale.
   push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:

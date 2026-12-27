@@ -104,19 +104,32 @@ struct ContentView: View {
     private var touchSection: some View {
         Section("4. Prova swipe (HID)") {
             Button {
-                model.sendTestSwipe()
+                model.sendTestSwipe(.touchscreen)
             } label: {
                 HStack {
-                    Text("Invia swipe dal bordo destro")
-                    if model.isSendingSwipe {
+                    Text("Swipe bordo destro: touchscreen")
+                    if model.runningTest == .touchscreen {
                         Spacer()
                         ProgressView()
                     }
                 }
             }
-            .disabled(model.isSendingSwipe || model.isConnecting)
+            .disabled(model.runningTest != nil || model.isConnecting)
 
-            Text("Avvia il display stream, aspetta 0,35 s, invia lo swipe sintetico dal bordo destro verso il centro (0,25 s) e chiude subito il stream.")
+            Button {
+                model.sendTestSwipe(.indigo)
+            } label: {
+                HStack {
+                    Text("Swipe bordo destro: Indigo (edge destro)")
+                    if model.runningTest == .indigo {
+                        Spacer()
+                        ProgressView()
+                    }
+                }
+            }
+            .disabled(model.runningTest != nil || model.isConnecting)
+
+            Text("Ogni pulsante avvia il display stream, aspetta 0,35 s, invia lo swipe sintetico dal bordo destro verso il centro e chiude subito il stream. Il primo usa i report touchscreen (universalhidservice), il secondo gli eventi Indigo con edge destro.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
         }

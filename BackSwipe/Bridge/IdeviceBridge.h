@@ -32,6 +32,12 @@ NS_ASSUME_NONNULL_BEGIN
 /// Restituisce nil se lo swipe e stato inviato, oppure il messaggio di errore.
 - (nullable NSString *)sendTestSwipeFromRightEdge;
 
+/// Seconda prova, da confrontare con la prima: stessa sequenza (display stream,
+/// attesa, chiusura) ma usa il servizio Indigo con edge destro
+/// (IndigoDigitizerEvent: start, 10 posizioni, end).
+/// Restituisce nil se gli eventi sono stati inviati, oppure il messaggio di errore.
+- (nullable NSString *)sendTestSwipeWithIndigoFromRightEdge;
+
 @end
 
 NS_ASSUME_NONNULL_END
