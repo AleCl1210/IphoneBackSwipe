@@ -1,0 +1,447 @@
+diff --git a/ffi/Cargo.toml b/ffi/Cargo.toml
+index 353f972..e2b58d4 100644
+--- a/ffi/Cargo.toml
++++ b/ffi/Cargo.toml
+@@ -35,6 +35,7 @@ bt_packet_logger = ["idevice/bt_packet_logger"]
+ companion_proxy = ["idevice/companion_proxy"]
+ core_device = ["idevice/core_device", "dep:futures", "dep:uuid", "rsd"]
+ core_device_proxy = ["idevice/core_device_proxy", "idevice/tunnel_tcp_stack"]
++display_stream = ["idevice/display_stream", "core_device", "core_device_proxy", "rsd", "tunnel_tcp_stack"]
+ crashreportcopymobile = ["idevice/crashreportcopymobile", "afc"]
+ cryptexd = ["idevice/cryptexd", "rsd", "tss"]
+ debug_proxy = ["idevice/debug_proxy"]
+@@ -89,6 +90,7 @@ full = [
+   "companion_proxy",
+   "core_device",
+   "core_device_proxy",
++  "display_stream",
+   "crashreportcopymobile",
+   "cryptexd",
+   "debug_proxy",
+diff --git a/ffi/src/core_device/display_stream.rs b/ffi/src/core_device/display_stream.rs
+new file mode 100644
+index 0000000..39720ba
+--- /dev/null
++++ b/ffi/src/core_device/display_stream.rs
+@@ -0,0 +1,158 @@
++//! FFI binding for the CoreDevice display service
++//! (`com.apple.coredevice.displayservice`).
++//!
++//! Starting the screen media stream (audio + video, same session) is what
++//! authenticates the HID surfaces: without it `backboardd` drops every
++//! synthetic touch, button or key. The RTP video/audio the device sends is
++//! not read here; the UDP receivers only stay bound so the stream exists.
++
++use std::ptr::null_mut;
++
++use idevice::core_device::{
++    CallInfoBlob, DisplayServiceClient, build_screen_audio_offer, build_screen_video_offer,
++    build_start_audio_parameters, build_start_video_parameters,
++};
++use idevice::tcp::handle::{AdapterHandle as TcpAdapterHandle, UdpSocketHandle};
++use idevice::{IdeviceError, ReadWrite, RsdService as _};
++
++use crate::core_device_proxy::AdapterHandle;
++use crate::rsd::RsdHandshakeHandle;
++use crate::{IdeviceFfiError, ffi_err, run_sync_local};
++
++/// `clientSupportedFeatures` Device Hub (Xcode 27) sends. A larger value makes
++/// the device's negotiator build an invalid video config.
++const CLIENT_SUPPORTED_FEATURES: u64 = 140;
++
++/// Opaque handle to an active screen media stream.
++pub struct MediaStreamHandle {
++    client: DisplayServiceClient<Box<dyn ReadWrite>>,
++    /// The UDP receivers must stay bound while the stream is active.
++    _audio_udp: UdpSocketHandle,
++    _video_udp: UdpSocketHandle,
++}
++
++/// Starts the screen media stream (audio then video) on `display_id`
++/// (1 = main display). The stream stays active until `display_stream_free`.
++///
++/// After it returns, wait about 300-400 ms before sending HID events: the
++/// device needs a moment to re-match the HID surfaces to the new stream.
++///
++/// # Safety
++/// `provider` and `handshake` must be valid handles from this library and
++/// must stay alive until `display_stream_free`. `out_handle` must be a valid
++/// pointer to store the new handle.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn display_stream_start(
++    provider: *mut AdapterHandle,
++    handshake: *mut RsdHandshakeHandle,
++    display_id: i64,
++    out_handle: *mut *mut MediaStreamHandle,
++) -> *mut IdeviceFfiError {
++    if provider.is_null() || handshake.is_null() || out_handle.is_null() {
++        return ffi_err!(IdeviceError::FfiInvalidArg);
++    }
++
++    let res: Result<MediaStreamHandle, IdeviceError> = run_sync_local(async move {
++        let adapter = unsafe { &mut (*provider).0 };
++        let rsd = unsafe { &mut (*handshake).0 };
++        start_screen_media_stream(adapter, rsd, display_id).await
++    });
++
++    match res {
++        Ok(stream) => {
++            unsafe { *out_handle = Box::into_raw(Box::new(stream)) };
++            null_mut()
++        }
++        Err(e) => ffi_err!(e),
++    }
++}
++
++/// Stops the media stream and frees the handle.
++///
++/// # Safety
++/// `handle` must be a handle from `display_stream_start` or NULL.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn display_stream_free(handle: *mut MediaStreamHandle) {
++    if handle.is_null() {
++        return;
++    }
++    let stream = unsafe { Box::from_raw(handle) };
++    let MediaStreamHandle {
++        mut client,
++        _audio_udp,
++        _video_udp,
++    } = *stream;
++    let _ = run_sync_local(async move { client.stop_media_stream().await });
++}
++
++async fn start_screen_media_stream(
++    adapter: &mut TcpAdapterHandle,
++    rsd: &mut idevice::rsd::RsdHandshake,
++    display_id: i64,
++) -> Result<MediaStreamHandle, IdeviceError> {
++    let mut client = DisplayServiceClient::connect_rsd(adapter, rsd).await?;
++
++    let audio_udp = adapter
++        .bind_udp(0)
++        .await
++        .map_err(|e| IdeviceError::InternalError(format!("bind_udp(audio): {e}")))?;
++    let video_udp = adapter
++        .bind_udp(0)
++        .await
++        .map_err(|e| IdeviceError::InternalError(format!("bind_udp(video): {e}")))?;
++
++    let receiver_ip = adapter.host_ip().to_string();
++    let sender_ip = adapter.peer_ip().to_string();
++    let audio_receiver_port = audio_udp.local_port();
++    let video_receiver_port = video_udp.local_port();
++
++    // Endpoint description Device Hub sends (captured offer the device accepts).
++    let call_info = CallInfoBlob {
++        call_id: 0,
++        client_version: 1,
++        device_type: "Mac17,7".into(),
++        framework_version: "2205.3.1".into(),
++        os_version: "25F71".into(),
++        device_name: None,
++        audio_device_uid: None,
++    };
++    let client_session_id = uuid::Uuid::new_v4();
++
++    // 1) Audio first: it opens the screen-sharing session.
++    let audio_call_id = uuid::Uuid::new_v4().to_string().to_uppercase();
++    let audio_offer = build_screen_audio_offer(&audio_call_id, &call_info)
++        .map_err(|e| IdeviceError::InternalError(format!("audio offer: {e:?}")))?;
++    let audio_params = build_start_audio_parameters(
++        &receiver_ip,
++        audio_receiver_port,
++        &sender_ip,
++        50000,
++        audio_offer,
++        CLIENT_SUPPORTED_FEATURES,
++        client_session_id,
++    );
++    client.start_media_stream(audio_params).await?;
++
++    // 2) Video on the same client session.
++    let call_id = uuid::Uuid::new_v4().to_string().to_uppercase();
++    let our_ssrc = uuid::Uuid::new_v4().as_u128() as u32;
++    let video_offer = build_screen_video_offer(&call_id, &call_info, our_ssrc)
++        .map_err(|e| IdeviceError::InternalError(format!("video offer: {e:?}")))?;
++    let video_params = build_start_video_parameters(
++        &receiver_ip,
++        video_receiver_port,
++        &sender_ip,
++        50001,
++        video_offer,
++        CLIENT_SUPPORTED_FEATURES,
++        display_id,
++        client_session_id,
++    );
++    client.start_media_stream(video_params).await?;
++
++    Ok(MediaStreamHandle {
++        client,
++        _audio_udp: audio_udp,
++        _video_udp: video_udp,
++    })
++}
+diff --git a/ffi/src/core_device/hid.rs b/ffi/src/core_device/hid.rs
+new file mode 100644
+index 0000000..3f850bb
+--- /dev/null
++++ b/ffi/src/core_device/hid.rs
+@@ -0,0 +1,243 @@
++//! FFI bindings for the CoreDevice HID services of iOS 27.
++//!
++//! - `com.apple.coredevice.hid.universalhidservice`: raw HID surfaces of the
++//!   device (main touchscreen `_ServiceID = 257`, keyboard, ...).
++//! - `com.apple.coredevice.hid.indigo`: high level events (buttons, digitizer
++//!   / edge swipes).
++//!
++//! Both services are hosted by `dtuhidd` in the Developer Disk Image and are
++//! announced over RSD only on iOS 27+. Events are one-way: the device never
++//! acknowledges them, and it drops them unless a displayservice media stream
++//! is active (start one with `display_stream_start` first).
++
++use std::ptr::null_mut;
++
++use idevice::core_device::{
++    ButtonState, DigitizerEdge, DigitizerEventType, DigitizerTarget, IndigoHidClient,
++    UniversalHidServiceClient,
++};
++use idevice::{IdeviceError, ReadWrite, RsdService as _};
++
++use crate::core_device_proxy::AdapterHandle;
++use crate::rsd::RsdHandshakeHandle;
++use crate::{IdeviceFfiError, ffi_err, run_sync_local};
++
++/// Opaque handle to a `UniversalHidServiceClient`.
++pub struct UniversalHidHandle(pub UniversalHidServiceClient<Box<dyn ReadWrite>>);
++
++/// Opaque handle to an `IndigoHidClient`.
++pub struct IndigoHidHandle(pub IndigoHidClient<Box<dyn ReadWrite>>);
++
++// ---------------------------------------------------------------------------
++// universalhidservice
++// ---------------------------------------------------------------------------
++
++/// Connects to `com.apple.coredevice.hid.universalhidservice` over RSD.
++///
++/// # Safety
++/// `provider` and `handshake` must be valid handles from this library.
++/// `handle` must be a valid pointer to store the new handle.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn hid_universal_connect_rsd(
++    provider: *mut AdapterHandle,
++    handshake: *mut RsdHandshakeHandle,
++    handle: *mut *mut UniversalHidHandle,
++) -> *mut IdeviceFfiError {
++    if provider.is_null() || handshake.is_null() || handle.is_null() {
++        return ffi_err!(IdeviceError::FfiInvalidArg);
++    }
++
++    let res: Result<UniversalHidServiceClient<Box<dyn ReadWrite>>, IdeviceError> =
++        run_sync_local(async move {
++            let provider_ref = unsafe { &mut (*provider).0 };
++            let handshake_ref = unsafe { &mut (*handshake).0 };
++            UniversalHidServiceClient::connect_rsd(provider_ref, handshake_ref).await
++        });
++
++    match res {
++        Ok(client) => {
++            unsafe { *handle = Box::into_raw(Box::new(UniversalHidHandle(client))) };
++            null_mut()
++        }
++        Err(e) => ffi_err!(e),
++    }
++}
++
++/// Frees a universal HID handle.
++///
++/// # Safety
++/// `handle` must be a handle from `hid_universal_connect_rsd` or NULL.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn hid_universal_free(handle: *mut UniversalHidHandle) {
++    if !handle.is_null() {
++        let _ = unsafe { Box::from_raw(handle) };
++    }
++}
++
++/// Drags one finger on the main touchscreen (surface 257) from (`x1`, `y1`)
++/// to (`x2`, `y2`).
++///
++/// Coordinates are normalized 0..65535 (0 = top/left). The function sends
++/// `steps` contact samples, `delay_ms` apart, then lifts the finger. A swipe
++/// needs enough steps and delay so the gesture recognizer sees movement
++/// (for example 24 steps, 10 ms apart, about 0.25 s).
++///
++/// # Safety
++/// `handle` must be valid. A media stream must be active.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn hid_universal_drag(
++    handle: *mut UniversalHidHandle,
++    x1: u16,
++    y1: u16,
++    x2: u16,
++    y2: u16,
++    steps: u32,
++    delay_ms: u64,
++) -> *mut IdeviceFfiError {
++    if handle.is_null() {
++        return ffi_err!(IdeviceError::FfiInvalidArg);
++    }
++
++    let res = run_sync_local(async move {
++        let client = unsafe { &mut (*handle).0 };
++        client.drag(x1, y1, x2, y2, steps, delay_ms).await
++    });
++
++    match res {
++        Ok(()) => null_mut(),
++        Err(e) => ffi_err!(e),
++    }
++}
++
++// ---------------------------------------------------------------------------
++// indigo
++// ---------------------------------------------------------------------------
++
++/// Connects to `com.apple.coredevice.hid.indigo` over RSD.
++///
++/// # Safety
++/// `provider` and `handshake` must be valid handles from this library.
++/// `handle` must be a valid pointer to store the new handle.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn hid_indigo_connect_rsd(
++    provider: *mut AdapterHandle,
++    handshake: *mut RsdHandshakeHandle,
++    handle: *mut *mut IndigoHidHandle,
++) -> *mut IdeviceFfiError {
++    if provider.is_null() || handshake.is_null() || handle.is_null() {
++        return ffi_err!(IdeviceError::FfiInvalidArg);
++    }
++
++    let res: Result<IndigoHidClient<Box<dyn ReadWrite>>, IdeviceError> =
++        run_sync_local(async move {
++            let provider_ref = unsafe { &mut (*provider).0 };
++            let handshake_ref = unsafe { &mut (*handshake).0 };
++            IndigoHidClient::connect_rsd(provider_ref, handshake_ref).await
++        });
++
++    match res {
++        Ok(client) => {
++            unsafe { *handle = Box::into_raw(Box::new(IndigoHidHandle(client))) };
++            null_mut()
++        }
++        Err(e) => ffi_err!(e),
++    }
++}
++
++/// Frees an Indigo HID handle.
++///
++/// # Safety
++/// `handle` must be a handle from `hid_indigo_connect_rsd` or NULL.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn hid_indigo_free(handle: *mut IndigoHidHandle) {
++    if !handle.is_null() {
++        let _ = unsafe { Box::from_raw(handle) };
++    }
++}
++
++/// Sends an `IndigoButtonEvent` (hardware button down/up).
++///
++/// `state`: 1 = down, 2 = up. Example: Home is usage page 0x0C, usage 0x40.
++///
++/// # Safety
++/// `handle` must be valid. A media stream must be active.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn hid_indigo_send_button(
++    handle: *mut IndigoHidHandle,
++    usage_page: u64,
++    usage_code: u64,
++    state: u64,
++) -> *mut IdeviceFfiError {
++    if handle.is_null() {
++        return ffi_err!(IdeviceError::FfiInvalidArg);
++    }
++    let button_state = match state {
++        1 => ButtonState::Down,
++        2 => ButtonState::Up,
++        _ => return ffi_err!(IdeviceError::FfiInvalidArg),
++    };
++
++    let res = run_sync_local(async move {
++        let client = unsafe { &mut (*handle).0 };
++        client.send_button(usage_page, usage_code, button_state).await
++    });
++
++    match res {
++        Ok(()) => null_mut(),
++        Err(e) => ffi_err!(e),
++    }
++}
++
++/// Sends an `IndigoDigitizerEvent` (touch or edge-swipe sample).
++///
++/// `x` / `y` are fractions of the screen (0.0..1.0).
++/// `event_type`: 0 = start, 1 = position, 2 = end.
++/// `edge`: 0 = none, 1 = top, 2 = left, 3 = bottom, 4 = right.
++/// `target`: 0 = main screen, otherwise a display ID.
++///
++/// # Safety
++/// `handle` must be valid. A media stream must be active.
++#[unsafe(no_mangle)]
++pub unsafe extern "C" fn hid_indigo_send_digitizer(
++    handle: *mut IndigoHidHandle,
++    x: f64,
++    y: f64,
++    event_type: u64,
++    edge: u64,
++    target: u64,
++) -> *mut IdeviceFfiError {
++    if handle.is_null() {
++        return ffi_err!(IdeviceError::FfiInvalidArg);
++    }
++    let event_type = match event_type {
++        0 => DigitizerEventType::Start,
++        1 => DigitizerEventType::Position,
++        2 => DigitizerEventType::End,
++        _ => return ffi_err!(IdeviceError::FfiInvalidArg),
++    };
++    let edge = match edge {
++        0 => DigitizerEdge::None,
++        1 => DigitizerEdge::Top,
++        2 => DigitizerEdge::Left,
++        3 => DigitizerEdge::Bottom,
++        4 => DigitizerEdge::Right,
++        _ => return ffi_err!(IdeviceError::FfiInvalidArg),
++    };
++    let target = if target == 0 {
++        DigitizerTarget::MainScreen
++    } else {
++        DigitizerTarget::Display(target)
++    };
++
++    let res = run_sync_local(async move {
++        let client = unsafe { &mut (*handle).0 };
++        client
++            .send_digitizer((x, y), None, event_type, edge, target)
++            .await
++    });
++
++    match res {
++        Ok(()) => null_mut(),
++        Err(e) => ffi_err!(e),
++    }
++}
+diff --git a/ffi/src/core_device/mod.rs b/ffi/src/core_device/mod.rs
+index 7bb5ea9..7cdec44 100644
+--- a/ffi/src/core_device/mod.rs
++++ b/ffi/src/core_device/mod.rs
+@@ -3,5 +3,9 @@
+ pub mod app_service;
+ pub mod configuration_service;
+ pub mod diagnosticsservice;
++#[cfg(feature = "display_stream")]
++pub mod display_stream;
+ pub mod file_service;
++#[cfg(feature = "display_stream")]
++pub mod hid;
+ pub mod icon_service;

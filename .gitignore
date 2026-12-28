@@ -1,0 +1,11 @@
+# Build output
+BackSwipe/idevice/idevice.h
+BackSwipe/idevice/libidevice_ffi.a
+BackSwipe/BackSwipe.xcodeproj/
+build/
+DerivedData/
+*.ipa
+.DS_Store
+
+# Local reference clones (not part of the project)
+ref/

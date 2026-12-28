@@ -1,0 +1,61 @@
+name: Build unsigned IPA
+
+on:
+  # Push su qualsiasi branch (cosi la build parte anche dalla pull request) e avvio manuale.
+  # Le modifiche ai soli file .md non avviano una build.
+  push:
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+  workflow_dispatch:
+
+jobs:
+  build:
+    # Runner Intel: il pool macOS arm64 gratuito e spesso pieno (job annullato dopo 15 min
+    # in coda). Rust compila comunque per aarch64-apple-ios da host x86_64.
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout (con submodule idevice)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Installa Rust con target iOS
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Installa XcodeGen
+        run: brew install xcodegen
+
+      - name: Compila idevice-ffi per iOS
+        run: ./scripts/build-idevice.sh
+
+      - name: Genera il progetto Xcode
+        run: xcodegen generate
+        working-directory: BackSwipe
+
+      - name: Archivia l'app senza firma
+        run: |
+          xcodebuild clean archive \
+            -project BackSwipe/BackSwipe.xcodeproj \
+            -scheme BackSwipe \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/BackSwipe.xcarchive \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Crea l'IPA non firmato
+        run: |
+          mkdir -p Payload
+          cp -R build/BackSwipe.xcarchive/Products/Applications/BackSwipe.app Payload/
+          zip -r BackSwipe-unsigned.ipa Payload
+
+      - name: Carica l'artefatto
+        uses: actions/upload-artifact@v4
+        with:
+          name: BackSwipe-unsigned-ipa
+          path: BackSwipe-unsigned.ipa
