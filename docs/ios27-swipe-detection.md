@@ -205,6 +205,11 @@ Pezzi che servono e stato attuale:
    swipe destro torna indietro anche li. Da capire come: forse tap sul pulsante indietro in alto
    a sinistra (via HID, trovato con l'albero AX). Aperto.
 
+Build con gesto indietro e keep-alive: run 52190690747 (commit `37a288a`), successo. IPA 799.390
+byte, sha256 `c2f0fdf177ce2cc2dbe73bc44345e81a1a6a5aba4f5eef29628a9a5257d4701d`; nel binario ci sono
+`sendBackSwipeFromLeftEdge`, "Gesto indietro tra 5 secondi" e "Resta attiva in background"; in
+`Info.plist` `UIBackgroundModes` = `audio`, `location`. Da provare su iPhone dopo il mount della DDI.
+
 ### Binding aggiunti a `idevice-ffi`
 
 Tutto e sotto la nuova feature Cargo `display_stream`

@@ -6,10 +6,11 @@ Ispirata al video di Stockdroid: <https://www.youtube.com/shorts/CdFh74Ct4eE>
 
 > **Stato del progetto:** app in `BackSwipe/` (ponte Objective-C su `idevice` +
 > app SwiftUI + workflow GitHub Actions). L'IPA e compilato da GitHub Actions ed e stato
-> installato su un iPhone con iOS 27. La prima connessione (pairing lockdown) dava
-> `Broken pipe`: il ponte ora usa il pairing RPPairing con `tunnel_create_rppairing`.
-> L'IPA nuovo e pronto (run 52159489501, commit `c3a57c4`); da reinstallare e riprovare
-> su iPhone.
+> installato su un iPhone con iOS 27. Il tunnel RPPairing funziona; i pulsanti danno
+> `ServiceNotFound` perche manca la DDI 27 (il telefono mostra 64 servizi invece di ~221):
+> va montata con StikDebug 3.2.2. Nell'IPA nuovo (run 52190690747, commit `37a288a`) c'e
+> anche il gesto indietro sintetico (swipe dal bordo sinistro) e il keep-alive in background;
+> da reinstallare e provare dopo il mount della DDI.
 > Ricerca sul canale tocchi: [docs/ios27-swipe-detection.md](docs/ios27-swipe-detection.md).
 
 ---
